@@ -72,10 +72,13 @@ Fitness uses and fills in the key of the chosen watch (matched by its Bluetooth 
 - `account.xiaomi.com`: `pass/serviceLogin` (sid `miothealth`, JSON), then `pass/serviceLoginAuth2` with the upper-case
   MD5 of the password, then the returned `location` with `clientSign` = Base64(SHA-1(`nonce=<nonce>&<ssecurity>`)),
   which sets `serviceToken`. A captcha (`captchaUrl`) is shown in the form and posted again as `captCode`.
-- Two-step verification (`notificationUrl`) opens Xiaomi's own pages in a browser view that starts with the
-  sign-in's cookies. When the pages go to `serviceLoginAuth2/end`, the phone fetches that address itself: its
-  `extension-pragma` header carries `ssecurity`, and its redirect leads to the `sts` address that sets
-  `serviceToken`. If that address is missed, the pass token the verification left in the cookies signs in again.
+- Two-step verification (`notificationUrl`) opens Xiaomi's own pages on a full-screen page of its own
+  (`MiVerifyActivity`, plain views: a browser view inside a Compose dialog drew only black on some phones). The
+  browser starts with the sign-in's cookies alone and sends the same user agent as the sign-in request. When the
+  pages go to `serviceLoginAuth2/end`, the phone fetches that address itself: its `extension-pragma` header carries
+  `ssecurity`, and its redirect leads to the `sts` address that sets `serviceToken`. If the pages stop on a "verified"
+  message instead, Done on that page (or the `sts` address) uses the pass token the verification left in the cookies
+  to sign in again.
 - `POST https://hlth.io.mi.com/app/v1/source/get_source_list` with `data={"page_size":50,"status":1}`, encrypted the
   Mi Fitness way: nonce = 8 random bytes ‖ minutes since 1970, key = SHA-256(ssecurity ‖ nonce), parameters and the
   answer in RC4 with the first 1024 bytes dropped, SHA-1 signatures `rc4_hash__` and `signature`. Each entry's

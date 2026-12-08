@@ -1,13 +1,7 @@
 package com.fullskat.phone.ui.settings
 
-import android.annotation.SuppressLint
 import android.graphics.BitmapFactory
-import android.graphics.Bitmap
-import android.net.Uri
-import android.webkit.CookieManager
-import android.webkit.WebResourceRequest
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -16,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -29,10 +22,14 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,9 +42,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.fullskat.phone.R
 import com.fullskat.core.ui.theme.Ember
 
@@ -55,6 +49,22 @@ import com.fullskat.core.ui.theme.Ember
 @Composable
 internal fun ColumnScope.MiAccountSection(state: XiaomiSetupState, actions: XiaomiActions) {
     val a = state.account
+    // Verifying the sign-in (a code by SMS or email) happens on Xiaomi's own pages, on a screen of their own. The page
+    // is opened once per verification, even when this screen is rebuilt (a rotation) while it is open.
+    var launchedFor by rememberSaveable { mutableStateOf<String?>(null) }
+    val verify = rememberLauncherForActivityResult(MiVerifyActivity.Contract) { result ->
+        launchedFor = null
+        if (result != null) actions.accountVerified(result.cookies, result.endUrl) else actions.cancelAccountVerification()
+    }
+    LaunchedEffect(a.verifyUrl) {
+        val url = a.verifyUrl
+        if (url != null && url != launchedFor) {
+            launchedFor = url
+            verify.launch(MiVerifyActivity.Request(url, a.verifyCookies))
+        } else if (url == null) {
+            launchedFor = null
+        }
+    }
     a.used?.let { name ->
         Spacer(Modifier.height(4.dp))
         Done(stringResource(R.string.xm_account_found, name))
@@ -156,64 +166,6 @@ internal fun ColumnScope.MiAccountSection(state: XiaomiSetupState, actions: Xiao
                     }
                     Text(stringResource(R.string.xm_account_use), color = Ember.accent, style = MaterialTheme.typography.labelLarge)
                 }
-            }
-        }
-    }
-    a.verifyUrl?.let { url ->
-        MiVerifyDialog(url, a.verifyCookies, onDone = actions::accountVerified, onCancel = actions::cancelAccountVerification)
-    }
-}
-
-/**
- * Xiaomi's own pages for a sign-in that needs verifying (a code by SMS or email), in a browser view that starts
- * with the sign-in's cookies. It ends when the pages send the browser to the end of the sign-in: that address, and
- * the cookies the verification left, finish the sign-in in [com.fullskat.phone.xiaomi.MiAccount.finishVerification].
- */
-@SuppressLint("SetJavaScriptEnabled")
-@Composable
-private fun MiVerifyDialog(url: String, cookies: List<String>, onDone: (String, String?) -> Unit, onCancel: () -> Unit) {
-    Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.xm_account_verify_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
-                }
-                AndroidView(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    factory = { context ->
-                        val origin = Uri.parse(url).let { "${it.scheme}://${it.host}" }
-                        val manager = CookieManager.getInstance().apply { setAcceptCookie(true) }
-                        cookies.forEach { manager.setCookie(origin, it) }
-                        manager.flush()
-                        WebView(context).apply {
-                            settings.javaScriptEnabled = true
-                            settings.domStorageEnabled = true
-                            var finished = false
-                            fun check(view: WebView, address: String?): Boolean {
-                                val u = address?.let(Uri::parse) ?: return false
-                                val end = u.path.orEmpty().contains("serviceLoginAuth2/end")
-                                val sts = u.host.orEmpty().startsWith("sts")
-                                if (!end && !sts) return false
-                                if (!finished) {
-                                    finished = true
-                                    view.stopLoading()
-                                    onDone(manager.getCookie(origin).orEmpty(), if (end) address else null)
-                                }
-                                return true
-                            }
-                            webViewClient = object : WebViewClient() {
-                                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-                                    check(view, request.url.toString())
-
-                                override fun onPageStarted(view: WebView, address: String?, favicon: Bitmap?) {
-                                    if (!check(view, address)) super.onPageStarted(view, address, favicon)
-                                }
-                            }
-                            loadUrl(url)
-                        }
-                    },
-                )
             }
         }
     }

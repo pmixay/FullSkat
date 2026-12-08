@@ -78,6 +78,12 @@
             </intent-filter>
         </activity>
 
+        <!-- Xiaomi's pages for verifying a Mi account sign-in (SMS or email code). -->
+        <activity
+            android:name=".ui.settings.MiVerifyActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- Photos taken with the camera land in cache/camera/ and are handed to the camera app through this. -->
         <provider
             android:name="androidx.core.content.FileProvider"
