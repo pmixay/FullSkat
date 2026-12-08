@@ -109,42 +109,88 @@ class MiAccount(
 
     /**
      * Ends a sign-in after the user verified it in the browser view. [cookies] are the browser's cookies for the
-     * account site (a `Cookie` header). [endUrl] is where the browser was sent at the end (`serviceLoginAuth2/end`,
-     * whose answer carries `ssecurity` in a header the browser cannot show us), if it was caught; without it, the
-     * pass token in the cookies signs in again.
+     * account site (a `Cookie` header). [finishUrl] is the step the browser was about to take at the end, caught
+     * before it did: `identity/result/check`, which redirects to `serviceLoginAuth2/end`, whose answer carries
+     * `ssecurity` in a header the browser cannot show us and redirects to the `sts` address that sets `serviceToken`.
+     * When that chain fails, or was not caught, the pass token the verification left in the cookies signs in again.
+     * A failure says, in its detail, what each way got.
      */
-    suspend fun finishVerification(cookies: String, endUrl: String?): SignIn = withContext(Dispatchers.IO) {
+    suspend fun finishVerification(cookies: String, finishUrl: String?): SignIn = withContext(Dispatchers.IO) {
         try {
             val account = accountBase.toHttpUrl()
             cookies.split(';').map { it.trim() }.filter { '=' in it }.forEach { pair ->
                 jar.put(cookie(pair.substringBefore('='), pair.substringAfter('='), account.topDomain()))
             }
-            if (endUrl == null) {
-                val again = serviceLogin()
-                return@withContext if (again.has("ssecurity")) complete(again) else SignIn.Failed("verify")
+            val failures = mutableListOf<String>()
+            if (finishUrl != null) {
+                when (val chain = finishChain(finishUrl)) {
+                    null -> return@withContext SignIn.Done
+                    else -> failures += chain
+                }
             }
-            var end = get(endUrl, follow = false)
-            var body = end.use { it.body.string() }
-            if (end.code == 200 && "Tips" in body) {
-                end = get(endUrl, follow = false)
-                body = end.use { it.body.string() }
+            val again = serviceLogin()
+            if (again.has("ssecurity")) {
+                when (val done = complete(again)) {
+                    SignIn.Done -> return@withContext done
+                    is SignIn.Failed -> failures += "pass token: ${done.detail ?: done.code}"
+                    else -> failures += "pass token: $done"
+                }
+            } else if (again.has("notificationUrl")) {
+                failures += "pass token: Xiaomi asks to verify again"
+            } else {
+                failures += "pass token: " + (if (jar.find("passToken") == null) "none in the cookies, " else "") +
+                    "code ${again.optInt("code")} ${again.optString("description")}".trim()
             }
-            val pragma = end.header("extension-pragma")?.let { runCatching { JSONObject(it) }.getOrNull() }
-            ssecurity = pragma?.optString("ssecurity")?.ifEmpty { null } ?: return@withContext SignIn.Failed("verify")
-            val sts = end.header("Location") ?: STS_URL.find(body)?.value ?: return@withContext SignIn.Failed("verify")
-            val url = sts.toHttpUrlOrNull()
-            val nonce = url?.queryParameter("nonce")
-            val target = if (url != null && nonce != null && url.queryParameter("clientSign") == null) {
-                url.newBuilder().addQueryParameter("clientSign", MiCloudCrypto.clientSign(nonce, ssecurity!!)).build().toString()
-            } else sts
-            get(target).close()
-            serviceToken = jar.find("serviceToken") ?: return@withContext SignIn.Failed("verify")
-            userId = userId ?: jar.find("userId")
-            cUserId = cUserId ?: jar.find("cUserId")
-            SignIn.Done
+            SignIn.Failed("verify", failures.joinToString("; "))
         } catch (e: IOException) {
             SignIn.Failed("network", e.message)
+        } catch (e: org.json.JSONException) {
+            SignIn.Failed("verify", e.message)
         }
+    }
+
+    /**
+     * Follows the end of a verification (`identity/result/check` → `serviceLoginAuth2/end` → `sts`) one hop at a
+     * time, taking `ssecurity` from the hop that carries it. Null when signed in, else what went wrong.
+     */
+    private fun finishChain(start: String): String? {
+        var next = start.toHttpUrlOrNull() ?: return "end: bad address"
+        var tipsSeen = false
+        repeat(MAX_HOPS) {
+            val r = get(next.toString(), follow = false)
+            val body = r.use { it.body.string() }
+            val security = r.header("extension-pragma")
+                ?.let { runCatching { JSONObject(it).optString("ssecurity") }.getOrNull() }?.ifEmpty { null }
+            if (security != null) {
+                val sts = r.header("Location")?.let { next.resolve(it) }?.toString() ?: STS_URL.find(body)?.value
+                    ?: return "end: no sts address"
+                return finishSts(security, sts)
+            }
+            // The end of the sign-in may answer once with a "Tips" page, then with the redirect.
+            if (r.code == 200 && "Tips" in body && !tipsSeen) {
+                tipsSeen = true
+                return@repeat
+            }
+            next = r.header("Location")?.let { next.resolve(it) } ?: return "end: HTTP ${r.code} at ${next.encodedPath}"
+        }
+        return "end: too many redirects"
+    }
+
+    /** Visits the `sts` address that sets `serviceToken`, as given, then with `clientSign` if it lacked one. */
+    private fun finishSts(security: String, sts: String): String? {
+        ssecurity = security
+        get(sts).close()
+        if (jar.find("serviceToken") == null) {
+            val url = sts.toHttpUrlOrNull()
+            val nonce = url?.queryParameter("nonce")
+            if (url != null && nonce != null && url.queryParameter("clientSign") == null) {
+                get(url.newBuilder().addQueryParameter("clientSign", MiCloudCrypto.clientSign(nonce, security)).build().toString()).close()
+            }
+        }
+        serviceToken = jar.find("serviceToken") ?: return "sts: no service token".also { ssecurity = null }
+        userId = userId ?: jar.all().lastOrNull { it.name == "userId" && it.value.isNotEmpty() && it.value.all(Char::isDigit) }?.value
+        cUserId = cUserId ?: jar.find("cUserId")
+        return null
     }
 
     /** The cookies the browser view needs to carry on the verification, as `Set-Cookie` values for [accountBase]. */
@@ -271,6 +317,7 @@ class MiAccount(
         const val WEB_AGENT = "Mozilla/5.0 (Linux; Android 14; Mobile; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0 Mobile Safari/537.36"
         const val API_AGENT = "Android-12-9.8.348i-google-Pixel 4"
         private val STS_URL = Regex("""https://sts[^"'\s<>]+""")
+        private const val MAX_HOPS = 6
 
         /** A stable per-install device id in the form Xiaomi's apps use. */
         fun newDeviceId(): String = "an_" + ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }.hex()

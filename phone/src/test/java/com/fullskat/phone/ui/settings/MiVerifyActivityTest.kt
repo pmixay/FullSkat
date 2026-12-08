@@ -3,7 +3,9 @@ package com.fullskat.phone.ui.settings
 import android.app.Activity
 import android.view.View
 import android.view.ViewGroup
+import android.net.Uri
 import android.webkit.CookieManager
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import androidx.test.core.app.ApplicationProvider
 import com.fullskat.phone.ScreenshotApp
@@ -72,5 +74,26 @@ class MiVerifyActivityTest {
         (activity as MiVerifyActivity).onBackPressedDispatcher.onBackPressed()
         assertTrue(activity.isFinishing)
         assertNull(MiVerifyActivity.Contract.parseResult(shadowOf(activity).resultCode, shadowOf(activity).resultIntent))
+    }
+
+    @Test
+    fun resultCheckIsCaughtBeforeTheBrowserTakesIt() {
+        val (activity, web) = open()
+        val check = "https://account.xiaomi.com/identity/result/check?sid=miothealth&context=c1"
+        CookieManager.getInstance().setCookie("https://account.xiaomi.com/identity", "identity_session=IS; Path=/identity")
+        val request = object : WebResourceRequest {
+            override fun getUrl() = Uri.parse(check)
+            override fun isForMainFrame() = false
+            override fun isRedirect() = false
+            override fun hasGesture() = false
+            override fun getMethod() = "GET"
+            override fun getRequestHeaders() = emptyMap<String, String>()
+        }
+        val answer = shadowOf(web).webViewClient.shouldInterceptRequest(web, request)
+        assertEquals(0, answer!!.data.available())
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        val result = MiVerifyActivity.Contract.parseResult(shadowOf(activity).resultCode, shadowOf(activity).resultIntent)!!
+        assertEquals(check, result.endUrl)
+        assertTrue(result.cookies, "identity_session=IS" in result.cookies)
     }
 }

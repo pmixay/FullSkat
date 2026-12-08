@@ -403,7 +403,7 @@
     <string name="xm_log_body">Mi Fitness writes the watch\'s key to its log each time it syncs. FullSkat reads it through this phone\'s wireless debugging; nothing leaves the phone.</string>
     <string name="xm_log_step1">Open Mi Fitness and let it sync the watch.</string>
     <string name="xm_log_step2">Turn on Developer options (Settings → About phone → tap the build number 7 times), then Developer options → Wireless debugging, on Wi-Fi. On Xiaomi phones also turn on “USB debugging (Security settings)”.</string>
-    <string name="xm_log_step3">The first time only, pair: put Settings and FullSkat side by side (split screen, or one of them in a floating window), tap “Pair device with pairing code” and type its 6-digit code into FullSkat. Typing it into FullSkat’s notification works too, where the phone shows a text field there.</string>
+    <string name="xm_log_step3">The first time only, pair: in Wireless debugging tap “Pair device with pairing code” and type its 6-digit code into FullSkat’s notification (pull it down over Settings), the floating code box, or FullSkat itself in split screen. Settings drops the code when you leave it.</string>
     <string name="xm_log_dev_options">Open Wireless debugging</string>
     <string name="xm_log_looking">Waiting for wireless debugging on this phone…</string>
     <string name="xm_log_pair">Pair once: open “Pair device with pairing code” with Settings and FullSkat side by side, and type its code below.</string>
@@ -428,6 +428,12 @@
     <string name="xm_log_notif_input">Pairing code</string>
     <string name="xm_log_notif_action">Enter code</string>
     <string name="xm_log_notif_pairing">Pairing…</string>
+    <string name="xm_log_notif_sender">Wireless debugging</string>
+    <string name="xm_log_notif_me">You</string>
+    <string name="xm_log_overlay_title">FullSkat · pairing code</string>
+    <string name="xm_log_float_body">If FullSkat’s notification shows no text field, FullSkat can put a small code box over Settings. Allow “Display over other apps” (on Xiaomi phones also “Display pop-up windows while running in the background”).</string>
+    <string name="xm_log_float_allow">Allow the floating code box</string>
+    <string name="xm_log_float_on">The floating code box will appear over Settings while pairing.</string>
     <string name="xm_account_open">Or sign in to your Mi account instead</string>
     <string name="xm_account_again">Sign in to another Mi account</string>
     <string name="xm_account_title">Mi account</string>

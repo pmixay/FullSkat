@@ -1,6 +1,7 @@
 package com.fullskat.phone.ui.settings
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import androidx.compose.foundation.background
@@ -28,6 +29,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,6 +45,8 @@ import androidx.compose.ui.unit.dp
 import com.fullskat.core.ui.theme.Ember
 import com.fullskat.phone.R
 import com.fullskat.phone.xiaomi.MiFitnessLog
+import com.fullskat.phone.xiaomi.MiPairingOverlay
+import androidx.lifecycle.compose.LifecycleResumeEffect
 
 /** "Read the key from Mi Fitness": the key from Mi Fitness's own log, through this phone's wireless debugging. */
 @Composable
@@ -73,6 +80,7 @@ internal fun ColumnScope.MiLogSection(state: XiaomiSetupState, actions: XiaomiAc
         Bullet(stringResource(R.string.xm_log_step3))
         Spacer(Modifier.height(4.dp))
         OutlinedButton(onClick = { openWirelessDebugging(context) }) { Text(stringResource(R.string.xm_log_dev_options)) }
+        FloatingBoxRow(actions)
         Spacer(Modifier.height(8.dp))
 
         val busy = log.phase in listOf(MiFitnessLog.Phase.LOOKING, MiFitnessLog.Phase.PAIRING, MiFitnessLog.Phase.READING)
@@ -146,6 +154,35 @@ internal fun ColumnScope.MiLogSection(state: XiaomiSetupState, actions: XiaomiAc
                 }
             }
         }
+    }
+}
+
+/**
+ * The floating code box over Settings (for phones whose notification shows no text field): on once "Display over
+ * other apps" is allowed. Checked again each time FullSkat comes back to the front.
+ */
+@Composable
+private fun FloatingBoxRow(actions: XiaomiActions) {
+    val context = LocalContext.current
+    var allowed by remember { mutableStateOf(MiPairingOverlay.allowed(context)) }
+    LifecycleResumeEffect(Unit) {
+        val now = MiPairingOverlay.allowed(context)
+        if (now != allowed) {
+            allowed = now
+            actions.overlayPermissionChanged()
+        }
+        onPauseOrDispose { }
+    }
+    Spacer(Modifier.height(6.dp))
+    if (allowed) {
+        Text(stringResource(R.string.xm_log_float_on), style = MaterialTheme.typography.bodySmall, color = Ember.label)
+    } else {
+        Text(stringResource(R.string.xm_log_float_body), style = MaterialTheme.typography.bodySmall, color = Ember.label)
+        TextButton(onClick = {
+            val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { context.startActivity(intent) }
+        }) { Text(stringResource(R.string.xm_log_float_allow)) }
     }
 }
 

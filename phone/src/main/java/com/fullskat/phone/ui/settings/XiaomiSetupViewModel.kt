@@ -19,12 +19,14 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.fullskat.phone.PhoneContainer
+import com.fullskat.phone.R
 import com.fullskat.phone.xiaomi.LiteBridgeService
 import com.fullskat.phone.xiaomi.XiaomiBridge
 import com.fullskat.phone.xiaomi.XiaomiException
 import com.fullskat.phone.xiaomi.MiAccount
 import com.fullskat.phone.xiaomi.MiFitnessLog
 import com.fullskat.phone.xiaomi.MiPairingNotification
+import com.fullskat.phone.xiaomi.MiPairingOverlay
 import com.fullskat.phone.xiaomi.XiaomiStore
 import kotlinx.coroutines.launch
 
@@ -98,6 +100,8 @@ interface XiaomiActions {
     /** The browser view reached the end of the verification: its cookies for the account site, and the end URL. */
     fun accountVerified(cookies: String, endUrl: String?) {}
     fun cancelAccountVerification() {}
+    /** Back from the "Display over other apps" settings: show the floating code box if it is now allowed. */
+    fun overlayPermissionChanged() {}
     fun useAccountWatch(watch: MiAccount.AccountWatch) {}
 }
 
@@ -124,10 +128,14 @@ class XiaomiSetupViewModel(private val app: PhoneContainer) : ViewModel(), Xiaom
             var last: MiFitnessLog.Phase? = null
             app.miLog.state.collect { s ->
                 state = state.copy(miLog = s)
+                MiPairingOverlay.update(context, s)
                 if (s.phase != last) {
                     last = s.phase
                     when (s.phase) {
-                        MiFitnessLog.Phase.NEEDS_PAIRING -> MiPairingNotification.show(context)
+                        MiFitnessLog.Phase.NEEDS_PAIRING -> MiPairingNotification.show(
+                            context,
+                            context.getString(if (s.error == "pairing") R.string.xm_log_err_pairing else R.string.xm_log_notif_body),
+                        )
                         MiFitnessLog.Phase.DONE -> {
                             MiPairingNotification.cancel(context)
                             val selected = state.selected
@@ -195,6 +203,7 @@ class XiaomiSetupViewModel(private val app: PhoneContainer) : ViewModel(), Xiaom
     override fun onCleared() {
         app.miLog.stop()
         MiPairingNotification.cancel(context)
+        MiPairingOverlay.remove(context)
     }
 
     private var miAccount: MiAccount? = null
@@ -224,6 +233,10 @@ class XiaomiSetupViewModel(private val app: PhoneContainer) : ViewModel(), Xiaom
         val client = miAccount ?: return
         account { it.copy(verifyUrl = null, verifyCookies = emptyList(), busy = true) }
         viewModelScope.launch { onSignIn(client, client.finishVerification(cookies, endUrl)) }
+    }
+
+    override fun overlayPermissionChanged() {
+        MiPairingOverlay.update(context, app.miLog.state.value)
     }
 
     override fun cancelAccountVerification() = account { it.copy(verifyUrl = null, verifyCookies = emptyList(), busy = false) }

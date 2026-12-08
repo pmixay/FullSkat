@@ -405,7 +405,7 @@
     <string name="xm_log_body">Mi Fitness записывает ключ часов в свой журнал при каждой синхронизации. FullSkat читает его через отладку по Wi-Fi этого телефона; ничего не уходит с телефона.</string>
     <string name="xm_log_step1">Откройте Mi Fitness и дождитесь синхронизации часов.</string>
     <string name="xm_log_step2">Включите режим разработчика (Настройки → О телефоне → 7 раз нажмите на номер сборки), затем Для разработчиков → Отладка по Wi-Fi, при подключении к Wi-Fi. На телефонах Xiaomi включите также «Отладка по USB (настройки безопасности)».</string>
-    <string name="xm_log_step3">Только в первый раз — подключение: откройте Настройки и FullSkat рядом (разделённый экран или одно из них в плавающем окне), нажмите «Подключить устройство с помощью кода» и введите 6-значный код в FullSkat. Можно и в уведомлении FullSkat, если телефон показывает там поле ввода.</string>
+    <string name="xm_log_step3">Только в первый раз — подключение: в «Отладке по Wi-Fi» нажмите «Подключить устройство с помощью кода» и введите 6-значный код в уведомление FullSkat (опустите шторку поверх Настроек), в окошко для кода или в сам FullSkat на разделённом экране. Настройки сбрасывают код, если с них уйти.</string>
     <string name="xm_log_dev_options">Открыть отладку по Wi-Fi</string>
     <string name="xm_log_looking">Ждём отладку по Wi-Fi на этом телефоне…</string>
     <string name="xm_log_pair">Подключите один раз: откройте «Подключить устройство с помощью кода», держа Настройки и FullSkat рядом, и введите код ниже.</string>
@@ -430,6 +430,12 @@
     <string name="xm_log_notif_input">Код подключения</string>
     <string name="xm_log_notif_action">Ввести код</string>
     <string name="xm_log_notif_pairing">Подключение…</string>
+    <string name="xm_log_notif_sender">Отладка по Wi-Fi</string>
+    <string name="xm_log_notif_me">Вы</string>
+    <string name="xm_log_overlay_title">FullSkat · код подключения</string>
+    <string name="xm_log_float_body">Если в уведомлении FullSkat нет поля ввода, FullSkat может показать маленькое окошко для кода поверх Настроек. Разрешите «Поверх других приложений» (на Xiaomi также «Отображать всплывающие окна, когда запущено в фоновом режиме»).</string>
+    <string name="xm_log_float_allow">Разрешить окошко для кода</string>
+    <string name="xm_log_float_on">Окошко для кода появится поверх Настроек во время подключения.</string>
     <string name="xm_account_open">Или войти в аккаунт Mi</string>
     <string name="xm_account_again">Войти в другой аккаунт Mi</string>
     <string name="xm_account_title">Аккаунт Mi</string>

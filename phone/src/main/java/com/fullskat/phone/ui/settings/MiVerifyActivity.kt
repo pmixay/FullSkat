@@ -16,6 +16,7 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
@@ -29,12 +30,14 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.fullskat.phone.R
 import com.fullskat.phone.xiaomi.MiAccount
+import java.io.ByteArrayInputStream
 
 /**
  * Xiaomi's own pages for a sign-in that needs verifying (a code by SMS or email), on a screen of their own: a plain
  * browser view that starts with the sign-in's cookies and presents itself as the sign-in request did. It ends when
- * the pages send the browser to the end of the sign-in, or when the user taps Done after verifying: the address and
- * the cookies the verification left finish the sign-in in [MiAccount.finishVerification].
+ * the pages take the last step of the verification (caught before the browser takes it), reach Xiaomi's token
+ * service, or when the user taps Done after verifying: the step's address and the cookies the verification left
+ * finish the sign-in in [MiAccount.finishVerification].
  *
  * Plain views on purpose: a browser view inside a Compose dialog drew nothing but black on some phones.
  */
@@ -127,9 +130,18 @@ class MiVerifyActivity : ComponentActivity() {
                 }
             }
             webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                // Every request, the page's own scripts' included: the end of the verification is caught before the
+                // browser takes it (it works once), and the phone takes it instead.
+                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                     val address = request.url.toString()
-                    if (check(address)) return true
+                    if (!isFinish(address)) return null
+                    val cookies = cookiesFor(address)
+                    runOnUiThread { complete(address, cookies) }
+                    return WebResourceResponse("text/html", "utf-8", ByteArrayInputStream(ByteArray(0)))
+                }
+
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                    if (check(request.url.toString())) return true
                     // Links to apps (intent:, market:) have nowhere to go here.
                     return request.url.scheme != "https" && request.url.scheme != "http"
                 }
@@ -177,22 +189,40 @@ class MiVerifyActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    /** The end of the sign-in, or Xiaomi's token service after it: the verification is over. */
+    /** The last steps of a verification: the result check, and the end of the sign-in it redirects to. */
+    private fun isFinish(address: String): Boolean {
+        val path = Uri.parse(address).path.orEmpty()
+        return "identity/result/check" in path || "serviceLoginAuth2/end" in path
+    }
+
+    /** Past the verification: its last steps, or Xiaomi's token service after them. */
     private fun check(address: String?): Boolean {
         val u = address?.let(Uri::parse) ?: return false
-        val end = u.path.orEmpty().contains("serviceLoginAuth2/end")
-        val sts = u.host.orEmpty().startsWith("sts")
-        if (!end && !sts) return false
-        complete(if (end) address else null)
+        val finish = isFinish(address)
+        if (!finish && !u.host.orEmpty().startsWith("sts")) return false
+        complete(if (finish) address else null, cookiesFor(address))
         return true
     }
 
-    private fun complete(endUrl: String?) {
+    /**
+     * The browser's cookies for the account site, the ones kept for its deeper paths (`/identity`, `/pass`)
+     * included: one `Cookie` header, the most specific value of each name first.
+     */
+    private fun cookiesFor(address: String?): String {
+        val manager = CookieManager.getInstance()
+        val seen = LinkedHashMap<String, String>()
+        listOfNotNull(address, "$origin/identity/result/check", "$origin/pass/serviceLoginAuth2/end", "$origin/fe/service/", "$origin/")
+            .forEach { url ->
+                manager.getCookie(url).orEmpty().split(';').map { it.trim() }.filter { '=' in it }
+                    .forEach { pair -> seen.putIfAbsent(pair.substringBefore('='), pair) }
+            }
+        return seen.values.joinToString("; ")
+    }
+
+    private fun complete(finishUrl: String?, cookies: String = cookiesFor(null)) {
         if (finished) return
         finished = true
-        val manager = CookieManager.getInstance()
-        manager.flush()
-        setResult(RESULT_OK, Intent().putExtra(EXTRA_COOKIES, manager.getCookie(origin).orEmpty()).putExtra(EXTRA_END, endUrl))
+        setResult(RESULT_OK, Intent().putExtra(EXTRA_COOKIES, cookies).putExtra(EXTRA_END, finishUrl))
         finish()
     }
 

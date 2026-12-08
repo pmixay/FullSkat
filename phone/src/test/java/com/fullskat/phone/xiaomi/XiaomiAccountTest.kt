@@ -116,6 +116,10 @@ class XiaomiAccountTest {
                 }
             }
             "/captcha" -> MockResponse.Builder().code(200).body(okio.Buffer().write(captchaImage)).addHeader("Set-Cookie", "ick=I1; Path=/").build()
+            "/identity/result/check" ->
+                if ("identity_session=IS" !in cookies) MockResponse.Builder().code(403).build()
+                else MockResponse.Builder().code(302).addHeader("Location", "/pass/serviceLoginAuth2/end?d=1")
+                    .addHeader("Set-Cookie", "passToken=P; Path=/").build()
             "/pass/serviceLoginAuth2/end" ->
                 if ("passToken=P" !in cookies) MockResponse.Builder().code(403).build()
                 else MockResponse.Builder().code(302)
@@ -184,5 +188,29 @@ class XiaomiAccountTest {
         assertTrue(account.signIn("verify@x", "secret") is MiAccount.SignIn.Verify)
         assertEquals(MiAccount.SignIn.Done, account.finishVerification("passToken=P", null))
         assertEquals(1, account.watches().size)
+    }
+
+    @Test fun verificationResultCheckCaught() = runBlocking {
+        val account = account()
+        assertTrue(account.signIn("verify@x", "secret") is MiAccount.SignIn.Verify)
+        // The browser's identity cookie leads through the result check (which sets the pass token) to the end.
+        assertEquals(MiAccount.SignIn.Done, account.finishVerification("identity_session=IS", "${base()}/identity/result/check?context=c1"))
+        assertEquals(1, account.watches().size)
+    }
+
+    @Test fun verificationChainFailingFallsBackToPassToken() = runBlocking {
+        val account = account()
+        assertTrue(account.signIn("verify@x", "secret") is MiAccount.SignIn.Verify)
+        assertEquals(MiAccount.SignIn.Done, account.finishVerification("passToken=P", "${base()}/identity/result/check?context=c1"))
+        assertEquals(1, account.watches().size)
+    }
+
+    @Test fun verificationFailureSaysWhatEachWayGot() = runBlocking {
+        val account = account()
+        assertTrue(account.signIn("verify@x", "secret") is MiAccount.SignIn.Verify)
+        val failed = account.finishVerification("other=1", "${base()}/identity/result/check?context=c1") as MiAccount.SignIn.Failed
+        assertEquals("verify", failed.code)
+        assertTrue(failed.detail!!, "end: HTTP 403 at /identity/result/check" in failed.detail!!)
+        assertTrue(failed.detail!!, "pass token: none in the cookies" in failed.detail!!)
     }
 }

@@ -53,9 +53,15 @@ open `Android/data` since Android 11, but the phone's shell user can. So FullSka
    also "USB debugging (Security settings)").
 2. FullSkat finds the phone's own `_adb-tls-connect._tcp` service by mDNS and connects to it at 127.0.0.1. The first
    time, it is not paired. Settings closes its "Pair device with pairing code" dialog (and cancels the pairing) when
-   it is no longer visible, so the code is typed into FullSkat with both apps on screen: split screen, or one of them
-   in a floating window. "Open Wireless debugging" opens it highlighted, beside FullSkat where the phone allows. A
-   notification with a reply field takes the code too, but some phones (seen on HyperOS) show no text field there.
+   it is no longer visible (it is dropped when Settings pauses), so the code goes in without leaving Settings:
+   - FullSkat's notification, pulled down over Settings, has a reply field. It is posted as a conversation (a
+     messaging style with a long-lived shortcut, like a chat app's), because some phones, HyperOS among them, give a
+     reply field only to those and showed none for a plain notification's reply action.
+   - A floating code box over Settings (`MiPairingOverlay`, a window of FullSkat's drawn over other apps), once the
+     user allows "Display over other apps" (on Xiaomi phones also "Display pop-up windows while running in the
+     background"). It shows while the code is awaited and comes back if the notification's reply arrives empty.
+   - FullSkat's own code field, with both apps on screen: split screen, or one of them in a floating window.
+     "Open Wireless debugging" opens it highlighted, beside FullSkat where the phone allows.
    FullSkat pairs with the `_adb-tls-pairing._tcp` service and connects. The pairing is kept for later.
 3. It greps the newest 40 key lines of every `*.log*` file under `Android/data/{com.xiaomi.wearable,com.mi.health}/
    files/log`. If there is none, for example on Android 16 builds that refuse the shell these files, it greps
@@ -74,11 +80,15 @@ Fitness uses and fills in the key of the chosen watch (matched by its Bluetooth 
   which sets `serviceToken`. A captcha (`captchaUrl`) is shown in the form and posted again as `captCode`.
 - Two-step verification (`notificationUrl`) opens Xiaomi's own pages on a full-screen page of its own
   (`MiVerifyActivity`, plain views: a browser view inside a Compose dialog drew only black on some phones). The
-  browser starts with the sign-in's cookies alone and sends the same user agent as the sign-in request. When the
-  pages go to `serviceLoginAuth2/end`, the phone fetches that address itself: its `extension-pragma` header carries
-  `ssecurity`, and its redirect leads to the `sts` address that sets `serviceToken`. If the pages stop on a "verified"
-  message instead, Done on that page (or the `sts` address) uses the pass token the verification left in the cookies
-  to sign in again.
+  browser starts with the sign-in's cookies alone and sends the same user agent as the sign-in request. Its last
+  steps work once, and the pages' own scripts may take them, so every request is watched and the first to
+  `identity/result/check` or `serviceLoginAuth2/end` is stopped before the browser makes it. The phone then follows
+  the chain itself, one hop at a time, with the browser's cookies for every path of the account site (`/identity`
+  ones included): `result/check` redirects to `serviceLoginAuth2/end` (which may answer once with a "Tips" page),
+  whose `extension-pragma` header carries `ssecurity` and whose redirect leads to the `sts` address that sets
+  `serviceToken` (visited as given, then with `clientSign` if that set nothing). If the chain fails, or the pages
+  stopped on a "verified" message and the user tapped Done, the pass token the verification left in the cookies
+  signs in again. A failure says what each way got.
 - `POST https://hlth.io.mi.com/app/v1/source/get_source_list` with `data={"page_size":50,"status":1}`, encrypted the
   Mi Fitness way: nonce = 8 random bytes ‖ minutes since 1970, key = SHA-256(ssecurity ‖ nonce), parameters and the
   answer in RC4 with the first 1024 bytes dropped, SHA-1 signatures `rc4_hash__` and `signature`. Each entry's
