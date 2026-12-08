@@ -104,6 +104,23 @@ jobs:
           if-no-files-found: warn
           retention-days: 3
 
+      # FullSkat Lite for Xiaomi watches (vela/, a Vela quick app): built first so the phone release carries it as
+      # the asset watch/fullskat-lite.rpk (phone:bundleLiteRpk).
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: vela/package-lock.json
+
+      - name: Build FullSkat Lite (rpk)
+        working-directory: vela
+        run: |
+          set -e
+          npm ci --no-audit --no-fund
+          npm test
+          npm run build
+          ls -la dist
+
       - name: Build
         env:
           FULLSKAT_KEYSTORE_PASSWORD: ${{ secrets.FULLSKAT_KEYSTORE_PASSWORD }}
@@ -112,28 +129,19 @@ jobs:
           FULLSKAT_VERSION_CODE: ${{ github.run_number }}
           FULLSKAT_VERSION_NAME: ${{ github.ref_type == 'tag' && github.ref_name || format('1.0.{0}', github.run_number) }}
         # The phone release carries the watch release APK (phone:bundleWatchApk depends on :app:assembleRelease), so
-        # Gradle builds the watch first; both are built once, with the same version and signing key.
-        run: ./gradlew :app:assembleRelease :phone:assembleRelease --no-daemon --console=plain
+        # Gradle builds the watch first, once, with the same version and signing key.
+        run: ./gradlew :phone:assembleRelease --no-daemon --console=plain
 
-      - name: Collect APKs
+      - name: Collect the APK
         id: apk
         run: |
           set -e
-          mkdir -p out/watch out/phone
-          cp "$(ls app/build/outputs/apk/release/*.apk | head -1)" out/watch/fullskat-watch.apk
+          mkdir -p out/phone
           cp "$(ls phone/build/outputs/apk/release/*.apk | head -1)" out/phone/fullskat-phone.apk
-          echo "watch=$(du -h out/watch/fullskat-watch.apk | cut -f1)" >> "$GITHUB_OUTPUT"
           echo "phone=$(du -h out/phone/fullskat-phone.apk | cut -f1)" >> "$GITHUB_OUTPUT"
 
-      # Each artifact is one zip archive containing only its APK, compressed at level 9.
-      - uses: actions/upload-artifact@v7
-        with:
-          name: fullskat-watch-apk
-          path: out/watch/fullskat-watch.apk
-          if-no-files-found: error
-          compression-level: 9
-          retention-days: 7
-
+      # The one published artifact: the phone app, which carries both watch apps (Wear OS APK and the Xiaomi rpk)
+      # and installs them from Settings -> Install the watch app.
       - uses: actions/upload-artifact@v7
         with:
           name: fullskat-phone-apk
@@ -144,7 +152,7 @@ jobs:
 
       - name: Summary
         run: |
-          echo "Watch APK ${{ steps.apk.outputs.watch }} (artifact fullskat-watch-apk), phone APK ${{ steps.apk.outputs.phone }} (artifact fullskat-phone-apk). Each zip contains only its APK. The phone APK contains the watch APK and installs it on the watch over wireless debugging (Settings → Install the watch app)." >> "$GITHUB_STEP_SUMMARY"
+          echo "Phone APK ${{ steps.apk.outputs.phone }} (artifact fullskat-phone-apk). It contains both watch apps, the Wear OS APK and FullSkat Lite for Xiaomi watches, and installs them from Settings → Install the watch app." >> "$GITHUB_STEP_SUMMARY"
 
   server-tests:
     name: Server tests

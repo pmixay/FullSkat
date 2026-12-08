@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.ParcelFileDescriptor
+import android.media.AudioFormat
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -37,14 +39,18 @@ class VoiceInput(private val context: Context, private val listener: Listener) {
     private fun onDeviceAvailable(): Boolean =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(context) }.getOrDefault(false)
 
-    fun start(locale: Locale = Locale.getDefault()) {
+    /** [audio]: 16 kHz mono 16-bit PCM to recognise instead of the microphone (API 33+, FullSkat Lite's headset). */
+    fun start(locale: Locale = Locale.getDefault(), audio: ParcelFileDescriptor? = null) {
         destroy()
+        source = audio
         when {
             onDeviceAvailable() -> begin(onDevice = true, locale)
             SpeechRecognizer.isRecognitionAvailable(context) -> begin(onDevice = false, locale)
             else -> listener.onError(VoiceError.UNAVAILABLE)
         }
     }
+
+    private var source: ParcelFileDescriptor? = null
 
     private fun begin(onDevice: Boolean, locale: Locale) {
         heard = false
@@ -87,14 +93,20 @@ class VoiceInput(private val context: Context, private val listener: Listener) {
                 if (partial.isNotBlank()) listener.onFinal(partial) else listener.onError(map(error))
             }
         })
-        r.startListening(
-            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale.toLanguageTag())
-                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-                .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName),
-        )
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale.toLanguageTag())
+            .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+        val audio = source
+        if (audio != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, audio)
+                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
+                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
+                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, 16_000)
+        }
+        r.startListening(intent)
     }
 
     /** Stops listening; the text heard so far still arrives as the final result. */

@@ -75,6 +75,13 @@ import com.fullskat.phone.ui.settings.DevicesState
 import com.fullskat.phone.ui.settings.InstallStage
 import com.fullskat.phone.ui.settings.InstallStatus
 import com.fullskat.phone.ui.settings.InstallWatchContent
+import com.fullskat.phone.ui.settings.WatchPlatform
+import com.fullskat.phone.ui.settings.XiaomiActions
+import com.fullskat.phone.ui.settings.XiaomiSetupContent
+import com.fullskat.phone.ui.settings.XiaomiSetupState
+import com.fullskat.phone.ui.settings.XiaomiWatchChoice
+import com.fullskat.phone.xiaomi.XiaomiBridge
+import com.fullskat.phone.xiaomi.XiaomiStore
 import com.fullskat.phone.ui.settings.InstallerActions
 import com.fullskat.phone.ui.settings.InstallerState
 import com.fullskat.phone.ui.settings.PairStatus
@@ -651,8 +658,64 @@ val area = PI * r * r // 28.27
      */
     private fun installer(name: String, state: InstallerState, toEnd: Boolean = false) = shot(name) {
         val scroll = if (toEnd) remember { ScrollState(Int.MAX_VALUE) } else rememberScrollState()
-        InstallWatchContent(state, object : InstallerActions {}, {}, {}, {}, scroll)
+        InstallWatchContent(state, object : InstallerActions {}, onAllowNetwork = {}, onBack = {}, onLinkWatch = {}, scrollState = scroll)
     }
+
+    // ---------------------------------------------------------------- Xiaomi HyperOS (FullSkat Lite)
+
+    private val xiaomiActions = object : XiaomiActions {
+        override fun select(address: String) = Unit
+        override fun setKey(text: String) = Unit
+        override fun connect() = Unit
+        override fun retry() = Unit
+        override fun install() = Unit
+        override fun link() = Unit
+        override fun unlink() = Unit
+        override fun forget() = Unit
+    }
+    private val redmi = XiaomiWatchChoice("D4:3B:04:A1:7C:2E", "Redmi Watch 6 7C2E")
+    private val redmiSaved = XiaomiStore.Watch(redmi.address, redmi.name, ByteArray(16))
+
+    private fun xiaomi(name: String, state: XiaomiSetupState, toEnd: Boolean = false) = shot(name) {
+        val scroll = if (toEnd) remember { ScrollState(Int.MAX_VALUE) } else rememberScrollState()
+        InstallWatchContent(
+            InstallerState(bundled = bundled), object : InstallerActions {},
+            platform = WatchPlatform.XIAOMI,
+            xiaomi = { XiaomiSetupContent(state, xiaomiActions, onAllowPermissions = {}) },
+            onAllowNetwork = {}, onBack = {}, onLinkWatch = {}, scrollState = scroll,
+        )
+    }
+
+    @Test fun xiaomi_key() = xiaomi(
+        "50_xiaomi_key",
+        XiaomiSetupState(watches = listOf(redmi), selected = redmi.address, key = "7f3a 9c21 0b8e 44d1 a6c2 3e90 5b7d 18f4"),
+    )
+
+    @Test fun xiaomi_wrong_key() = xiaomi(
+        "51_xiaomi_wrong_key",
+        XiaomiSetupState(saved = redmiSaved, bridge = XiaomiBridge.Status(XiaomiBridge.Phase.FAILED, code = "wrong_key")),
+    )
+
+    @Test fun xiaomi_install() = xiaomi(
+        "52_xiaomi_install",
+        XiaomiSetupState(saved = redmiSaved, bridge = XiaomiBridge.Status(XiaomiBridge.Phase.CONNECTED, appInstalled = false, battery = 82, installProgress = 0.46f)),
+    )
+
+    @Test fun xiaomi_done() = xiaomi(
+        "53_xiaomi_done",
+        XiaomiSetupState(
+            saved = redmiSaved, linked = true,
+            bridge = XiaomiBridge.Status(XiaomiBridge.Phase.CONNECTED, appInstalled = true, battery = 82),
+            log = listOf("09:21:04 connecting to Redmi Watch 6 7C2E", "09:21:05 protocol version: 2", "09:21:06 authenticated", "09:21:06 FullSkat Lite is installed"),
+        ),
+        toEnd = true,
+    )
+
+    @Config(qualifiers = "+ru")
+    @Test fun xiaomi_link_ru() = xiaomi(
+        "54_xiaomi_link_ru",
+        XiaomiSetupState(saved = redmiSaved, bridge = XiaomiBridge.Status(XiaomiBridge.Phase.CONNECTED, appInstalled = true, battery = 64)),
+    )
 
     // Stage 1: pair (a new watch; the how-to is open until the watch shows up on the Wi-Fi).
     @Test fun install_pair_first() = installer("30_install_pair_first", InstallerState(bundled = bundled))

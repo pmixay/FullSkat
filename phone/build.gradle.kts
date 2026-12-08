@@ -50,6 +50,35 @@ val bundleServer = tasks.register<Tar>("bundleServer") {
     isReproducibleFileOrder = true
 }
 
+// FullSkat Lite for Xiaomi (Redmi Watch 6, HyperOS/Vela) travels inside the phone app too, as the asset
+// watch/fullskat-lite.rpk. CI builds it from vela/ (npm ci && npm run build) before Gradle; a build without
+// vela/dist (a plain local build) simply carries no rpk, and the Xiaomi installer says so.
+abstract class BundleLiteRpk : DefaultTask() {
+    @get:InputFiles @get:PathSensitive(PathSensitivity.NAME_ONLY) abstract val rpks: ConfigurableFileCollection
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+    @get:Inject abstract val fileSystem: FileSystemOperations
+
+    @TaskAction
+    fun bundle() {
+        val found = rpks.files.filter { it.isFile }
+        check(found.size <= 1) { "Expected at most one rpk in vela/dist, found ${found.map { it.name }}" }
+        fileSystem.sync {
+            found.firstOrNull()?.let { rpk ->
+                from(rpk) {
+                    into("watch")
+                    rename { "fullskat-lite.rpk" }
+                }
+            }
+            into(outputDir)
+        }
+    }
+}
+
+val bundleLiteRpk = tasks.register<BundleLiteRpk>("bundleLiteRpk") {
+    rpks.from(rootProject.layout.projectDirectory.dir("vela/dist").asFileTree.matching { include("*.rpk") })
+    outputDir.set(layout.buildDirectory.dir("generated/liteAssets"))
+}
+
 // Release signing: uses a keystore from environment variables (CI secrets) when present,
 // otherwise falls back to the debug keystore so every build produces an installable APK.
 val releaseKeystore = System.getenv("FULLSKAT_KEYSTORE_FILE")?.let { file(it) }?.takeIf { it.exists() }
@@ -147,6 +176,7 @@ configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configu
 androidComponents {
     onVariants(selector().withBuildType("release")) { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(bundleWatchApk, BundleWatchApk::outputDir)
+        variant.sources.assets?.addGeneratedSourceDirectory(bundleLiteRpk, BundleLiteRpk::outputDir)
     }
     onVariants { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(bundleServer) { it.destinationDirectory }

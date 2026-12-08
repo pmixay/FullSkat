@@ -32,8 +32,6 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -113,24 +111,6 @@ fun SettingsScreen(
                     value = if (adjustable) effortSummary(s.effectiveEffort, s.defaultEffort) else stringResource(R.string.effort_fixed),
                     enabled = adjustable,
                     onClick = { choosingEffort = true },
-                )
-            }
-            item {
-                SwitchRow(
-                    title = stringResource(R.string.settings_web_search),
-                    subtitle = stringResource(if (s.info.webSearch) R.string.settings_web_search_desc else R.string.settings_off_on_server),
-                    checked = s.webSearch,
-                    enabled = s.info.webSearch,
-                    onChange = vm::setWebSearch,
-                )
-            }
-            item {
-                SwitchRow(
-                    title = stringResource(R.string.settings_figures),
-                    subtitle = stringResource(if (s.info.figures) R.string.settings_figures_desc else R.string.settings_off_on_server),
-                    checked = s.figures,
-                    enabled = s.info.figures,
-                    onChange = vm::setFigures,
                 )
             }
 
@@ -255,25 +235,6 @@ private fun NavRow(title: String, value: String, onClick: () -> Unit, enabled: B
         modifier = Modifier.clickable(enabled = enabled, onClick = onClick),
     )
 }
-
-@Composable
-private fun SwitchRow(title: String, subtitle: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
-    ListItem(
-        headlineContent = { Text(title) },
-        supportingContent = { Text(subtitle) },
-        trailingContent = {
-            Switch(
-                checked = checked,
-                onCheckedChange = null,
-                enabled = enabled,
-                colors = SwitchDefaults.colors(checkedThumbColor = Ember.onAccent, checkedTrackColor = Ember.accent),
-            )
-        },
-        colors = listColors(),
-        modifier = Modifier.selectable(selected = checked, enabled = enabled, role = Role.Switch) { onChange(!checked) },
-    )
-}
-
 @Composable
 internal fun effortName(effort: String): String = when (effort) {
     "low" -> stringResource(R.string.effort_low)

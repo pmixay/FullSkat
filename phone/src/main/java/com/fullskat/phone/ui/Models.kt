@@ -75,6 +75,20 @@ fun previewText(content: String, figureLabel: String, codeLabel: String): String
     return s.replace(SPACE, " ").trim()
 }
 
+/**
+ * An answer as plain text for a small screen without a renderer (FullSkat Lite on Xiaomi watches): like
+ * [previewText] but keeping line breaks (at most one empty line in a row), cut to [max] characters.
+ */
+fun plainText(content: String, figureLabel: String, codeLabel: String, max: Int = Int.MAX_VALUE): String {
+    var s = FENCE.replace(content) { m -> if (m.groupValues[1].equals("figure", ignoreCase = true)) "[$figureLabel]" else "[$codeLabel]" }
+    s = MATH.replace(s) { m -> plainMath(m.groupValues.drop(1).first { it.isNotEmpty() }) }
+    s = LINK.replace(s, "$1")
+    s = LINE_MARKS.replace(s, "")
+    s = MARKS.replace(s, "")
+    s = s.replace(H_SPACE, " ").replace(BLANK_LINES, "\n\n").trim()
+    return if (s.length <= max) s else s.take(max - 1).trimEnd() + "…"
+}
+
 /** LaTeX as plain text: symbols as Unicode, fractions as a/b, squares and cubes as superscripts, formatting dropped. */
 private fun plainMath(latex: String): String {
     var s = FRAC.replace(latex) { "${it.groupValues[1]}/${it.groupValues[2]}" }
@@ -95,6 +109,8 @@ private val LINK = Regex("\\[([^\\]]*)\\]\\([^)]*\\)")
 private val LINE_MARKS = Regex("^[ \\t]*(#{1,6}|>|[-*+](?= ))[ \\t]*", RegexOption.MULTILINE)
 private val MARKS = Regex("(\\*\\*|__|[*`~])")
 private val SPACE = Regex("\\s+")
+private val H_SPACE = Regex("[ \\t]+")
+private val BLANK_LINES = Regex("\\s*\\n\\s*\\n\\s*")
 
 private val LATEX_SYMBOLS = mapOf(
     "pi" to "π", "approx" to "≈", "cdot" to "·", "times" to "×", "div" to "÷", "pm" to "±", "mp" to "∓",

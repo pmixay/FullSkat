@@ -42,9 +42,6 @@ class SettingsViewModel(private val app: PhoneContainer) : ViewModel() {
         if (effort == null) core.sync.putPrefs(Prefs(), clear = setOf("effort")) else core.sync.putPrefs(Prefs(effort = effort))
     }
 
-    fun setWebSearch(on: Boolean) = viewModelScope.launch { core.sync.putPrefs(Prefs(webSearch = on)) }
-
-    fun setFigures(on: Boolean) = viewModelScope.launch { core.sync.putPrefs(Prefs(figures = on)) }
 
 
 

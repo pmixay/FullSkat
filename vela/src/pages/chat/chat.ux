@@ -1,0 +1,418 @@
+<template>
+  <!-- One dialog, as on the main watch app: bubbles (the question amber-brown on the right, the answer dark on the
+       left, its reasoning folded under "Thinking"), the half-circle mic on the bottom edge (a stop button while the
+       answer arrives), an error chip, and the full-screen listening view with a ring that follows the voice. -->
+  <stack class="page">
+    <list class="list" id="list">
+      <list-item type="top" class="top"></list-item>
+      <list-item type="empty" class="empty-row" if="{{ messages.length === 0 && state !== 'thinking' }}">
+        <text class="empty">{{ $t('chat.empty') }}</text>
+      </list-item>
+      <list-item type="{{ $item.r === 'u' ? 'user' : 'bot' }}" class="{{ $item.r === 'u' ? 'row-user' : 'row-bot' }}" for="{{ messages }}">
+        <div class="think-head" if="{{ $item.th }}" onclick="toggleThinking($idx)">
+          <text class="think-title">{{ $t('chat.thinkingTitle') }}{{ $item.p && !$item.x ? '…' : '' }}</text>
+          <image class="chevron {{ $item.open ? 'chevron-up' : '' }}" src="/common/chevron.png"></image>
+        </div>
+        <text class="think-text" if="{{ $item.th && $item.open }}">{{ $item.th }}</text>
+        <text class="bubble-user" if="{{ $item.r === 'u' }}">{{ $item.x }}</text>
+        <text class="bubble-bot" if="{{ $item.r === 'a' && ($item.x || !$item.th) }}">{{ $item.x || '…' }}</text>
+        <text class="not-sent" if="{{ $item.err }}">{{ $t('chat.notSent') }}</text>
+      </list-item>
+      <list-item type="thinking" class="row-bot" if="{{ state === 'thinking' }}">
+        <text class="status">{{ $t('chat.thinking') }}</text>
+      </list-item>
+      <list-item type="pad" class="pad"></list-item>
+    </list>
+
+    <div class="bottom">
+      <div class="half accent" if="{{ state === 'idle' || state === 'failed' }}" onclick="listen">
+        <image class="mic" src="/common/mic.png"></image>
+      </div>
+      <div class="half high" if="{{ state === 'answering' }}" onclick="stopAnswer">
+        <image class="stop" src="/common/stop.png"></image>
+      </div>
+      <progress class="spinner" type="circular" if="{{ state === 'thinking' }}"></progress>
+    </div>
+
+    <div class="bottom" if="{{ error }}" onclick="dismiss">
+      <div class="chip {{ wait ? 'card' : '' }}">
+        <text class="chip-title" if="{{ errorTitle }}">{{ errorTitle }}</text>
+        <text class="chip-text">{{ error }}</text>
+      </div>
+    </div>
+
+    <div class="overlay" if="{{ state === 'listening' || state === 'finishing' }}" onclick="finish">
+      <div class="halo" style="border-width: {{ halo }}px; border-color: {{ haloColor }};"></div>
+      <div class="rim"></div>
+      <text class="{{ partial ? 'partial' : 'partial hint-text' }}">{{ partial || $t('chat.listening') }}</text>
+      <text class="send-hint">{{ state === 'finishing' ? '…' : $t('chat.tapToSend') }}</text>
+    </div>
+  </stack>
+</template>
+
+<script>
+import vibrator from '@system.vibrator'
+import { waitText } from '../../common/util'
+
+// Only the newest messages stay on the watch (memory): the phone sends at most this many, already trimmed.
+const KEEP = 8
+
+export default {
+  protected: {
+    id: '',
+  },
+  private: {
+    messages: [],
+    // idle | listening | finishing | thinking | answering | failed
+    state: 'idle',
+    partial: '',
+    halo: 8,
+    haloColor: 'rgba(255,179,92,0.10)',
+    error: '',
+    errorTitle: '',
+    wait: 0,
+  },
+
+  onShow() {
+    const link = this.$app.$def.link
+    link.listen((m) => this.onMessage(m))
+    if (this.id) link.send({ t: 'open', d: this.id })
+  },
+
+  onHide() {
+    // The microphone belongs to this screen: leaving it stops listening instead of recording on unseen.
+    if (this.state === 'listening' || this.state === 'finishing') this.$app.$def.voice.cancel(this.id)
+    if (this.state === 'listening' || this.state === 'finishing') this.state = 'idle'
+    clearTimeout(this.errorTimer)
+  },
+
+  onMessage(m) {
+    if (m.d && this.id && m.d !== this.id) return // another dialog's late message
+    switch (m.t) {
+      case 'opened': // a new dialog got its id on the phone
+        this.id = m.d
+        break
+      case 'messages':
+        if (this.state === 'idle' || this.state === 'failed') {
+          this.messages = (m.items || []).slice(-KEEP)
+          this.scrollDown()
+        }
+        break
+      case 'level':
+        this.setLevel(m.v || 0)
+        break
+      case 'heard':
+        if (!m.final) {
+          this.partial = m.x || ''
+        } else if (!m.x) {
+          this.state = 'idle'
+          this.fail('', this.$t('chat.notHeard'), 0)
+        } else {
+          this.partial = ''
+          this.push({ r: 'u', x: m.x })
+          this.state = 'thinking'
+          this.scrollDown()
+        }
+        break
+      case 'delta':
+        this.state = 'answering'
+        this.setAnswer(m.x || '', m.th || '', true)
+        break
+      case 'done':
+        this.setAnswer(m.x || '', m.th || '', false)
+        this.state = 'idle'
+        if (this.$app.$def.cache.haptics) vibrator.vibrate({ mode: 'short' })
+        break
+      case 'error':
+        this.onError(m)
+        break
+      case 'closed':
+        if (this.state !== 'idle') this.onError({ code: 'offline' })
+        break
+    }
+  },
+
+  onError(m) {
+    const busy = this.state === 'thinking' || this.state === 'answering'
+    if (busy && this.messages.length && this.messages[this.messages.length - 1].r === 'u') {
+      this.messages.splice(this.messages.length - 1, 1, { r: 'u', x: this.messages[this.messages.length - 1].x, err: true })
+    }
+    this.state = 'failed'
+    const code = m.code || ''
+    if (code.indexOf('limit_') === 0) {
+      const wait = m.wait || 0
+      this.fail(this.$t('limit.' + code.substring(6)), wait ? this.$t('limit.retryIn', { t: waitText(wait) }) : this.$t('limit.retryLater'), wait || 1)
+    } else if (code === 'no_mic') {
+      this.fail('', this.$t('chat.noMic'), 0)
+    } else if (code === 'offline') {
+      this.fail('', this.$t('chat.offline'), 0)
+    } else {
+      this.fail('', m.x || this.$t('chat.error'), 0)
+    }
+  },
+
+  // Errors clear themselves after a few seconds; a usage-limit card stays longer (more to read).
+  fail(title, text, wait) {
+    this.errorTitle = title
+    this.error = text
+    this.wait = wait
+    clearTimeout(this.errorTimer)
+    this.errorTimer = setTimeout(() => this.dismiss(), wait ? 10000 : 4000)
+  },
+
+  dismiss() {
+    this.error = ''
+    this.errorTitle = ''
+    this.wait = 0
+    if (this.state === 'failed') this.state = 'idle'
+  },
+
+  setLevel(v) {
+    const level = Math.min(1, Math.max(0, v / 0.6))
+    this.halo = Math.round(8 + level * 22)
+    this.haloColor = 'rgba(255,179,92,' + (0.1 + level * 0.35).toFixed(2) + ')'
+  },
+
+  push(msg) {
+    const next = this.messages.concat([msg])
+    this.messages = next.length > KEEP ? next.slice(next.length - KEEP) : next
+  },
+
+  setAnswer(text, thinking, pending) {
+    const n = this.messages.length
+    const last = n ? this.messages[n - 1] : null
+    const open = last && last.r === 'a' ? !!last.open : false
+    const item = { r: 'a', x: text, th: thinking, p: pending, open: open }
+    if (last && last.r === 'a' && last.p) this.messages.splice(n - 1, 1, item)
+    else this.push(item)
+    this.scrollDown()
+  },
+
+  toggleThinking(index) {
+    const m = this.messages[index]
+    this.messages.splice(index, 1, { r: m.r, x: m.x, th: m.th, p: m.p, open: !m.open })
+  },
+
+  scrollDown() {
+    const list = this.$element('list')
+    // +2: the top padding row, and the empty-state row or the "Thinking…" row may sit before the bottom padding.
+    if (list) list.scrollTo({ index: this.messages.length + 2 })
+  },
+
+  listen() {
+    clearTimeout(this.errorTimer)
+    this.dismiss()
+    this.partial = ''
+    this.setLevel(0)
+    this.state = 'listening'
+    if (this.$app.$def.cache.haptics) vibrator.vibrate({ mode: 'short' })
+    this.$app.$def.voice.start(this.id)
+  },
+
+  finish() {
+    if (this.state !== 'listening') return
+    this.state = 'finishing'
+    this.$app.$def.voice.stop(this.id)
+  },
+
+  stopAnswer() {
+    this.$app.$def.voice.cancel(this.id)
+    const n = this.messages.length
+    if (n && this.messages[n - 1].p) {
+      const m = this.messages[n - 1]
+      this.messages.splice(n - 1, 1, { r: 'a', x: m.x, th: m.th, p: false, open: m.open })
+    }
+    this.state = 'idle'
+  },
+}
+</script>
+
+<style>
+@import '../../common/theme.css';
+
+.list {
+  width: 100%;
+  height: 100%;
+}
+.empty-row {
+  padding: 120px 40px 0 40px;
+}
+.empty {
+  width: 100%;
+  font-size: 28px;
+  line-height: 38px;
+  color: #b8b3aa;
+  text-align: center;
+}
+.row-user {
+  flex-direction: column;
+  align-items: flex-end;
+  padding: 6px 30px 6px 64px;
+}
+.row-bot {
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 6px 16px 6px 20px;
+}
+.top {
+  height: 30px;
+}
+.bubble-user {
+  font-size: 30px;
+  line-height: 40px;
+  color: #ffe1be;
+  background-color: #3a2a12;
+  border-radius: 32px 32px 8px 32px;
+  padding: 14px 24px;
+}
+.bubble-bot {
+  font-size: 30px;
+  line-height: 40px;
+  color: #f1f1f1;
+  background-color: #1e1f24;
+  border-radius: 32px 32px 32px 8px;
+  padding: 14px 22px;
+}
+.not-sent {
+  font-size: 22px;
+  color: #ffb4ab;
+  margin: 4px 8px 0 0;
+}
+.think-head {
+  flex-direction: row;
+  align-items: center;
+  padding: 10px 20px;
+}
+.think-title {
+  font-size: 24px;
+  color: #8a857c;
+}
+.chevron {
+  width: 32px;
+  height: 32px;
+  margin-left: 8px;
+}
+.chevron-up {
+  transform: rotate(180deg);
+}
+.think-text {
+  font-size: 26px;
+  line-height: 34px;
+  color: #8a857c;
+  padding: 0 20px 12px 20px;
+}
+.status {
+  font-size: 26px;
+  color: #8a857c;
+  padding: 8px 28px;
+}
+.pad {
+  height: 96px;
+}
+.bottom {
+  width: 100%;
+  height: 100%;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+}
+.half {
+  width: 112px;
+  height: 56px;
+  border-radius: 56px 56px 0 0;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 10px;
+}
+.mic {
+  width: 36px;
+  height: 36px;
+}
+.stop {
+  width: 30px;
+  height: 30px;
+}
+.spinner {
+  width: 52px;
+  height: 52px;
+  margin-bottom: 8px;
+  color: #ffb35c;
+  layer-color: #2a2a2a;
+  stroke-width: 6px;
+}
+.chip {
+  flex-direction: column;
+  align-items: center;
+  margin: 0 56px 72px 56px;
+  padding: 12px 24px;
+  border-radius: 28px;
+  background-color: #5a1a14;
+}
+.card {
+  margin: 0 40px 60px 40px;
+  padding: 20px 24px;
+  border-radius: 44px;
+}
+.chip-title {
+  font-size: 26px;
+  color: #ffb4ab;
+  font-weight: bold;
+  text-align: center;
+}
+.chip-text {
+  font-size: 24px;
+  line-height: 30px;
+  color: #ffb4ab;
+  text-align: center;
+  lines: 3;
+  text-overflow: ellipsis;
+}
+.overlay {
+  width: 100%;
+  height: 100%;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  background-color: #121212;
+  padding: 0 48px;
+}
+.halo {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  border-style: solid;
+  border-radius: 110px;
+}
+.rim {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  border-width: 8px;
+  border-style: solid;
+  border-color: #ffb35c;
+  border-radius: 110px;
+}
+.partial {
+  font-size: 38px;
+  line-height: 48px;
+  color: #ffe1be;
+  text-align: center;
+  lines: 5;
+  text-overflow: ellipsis;
+}
+.hint-text {
+  color: #b8b3aa;
+}
+.send-hint {
+  position: absolute;
+  bottom: 44px;
+  width: 100%;
+  font-size: 22px;
+  color: #ffb35c;
+  text-align: center;
+}
+</style>

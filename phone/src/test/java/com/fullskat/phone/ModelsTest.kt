@@ -66,4 +66,10 @@ class ModelsTest {
         assertTrue(ChatError.PROVIDER_BUSY.isUsageLimit)
         assertFalse(ChatError.SERVER.isUsageLimit)
     }
+
+    @Test fun plainTextKeepsLinesForTheLiteWatch() {
+        val answer = "## Result\n\n**Area**: \$\\pi r^2 \\approx 28{,}27\$\n\n\n\n```figure\n{\"x\":1}\n```\nDone."
+        assertEquals("Result\n\nArea: π r² ≈ 28,27\n\n[drawing]\nDone.", com.fullskat.phone.ui.plainText(answer, "drawing", "code"))
+        assertEquals("abcd…", com.fullskat.phone.ui.plainText("abcdefgh", "d", "c", max = 5))
+    }
 }

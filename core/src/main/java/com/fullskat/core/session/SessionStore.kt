@@ -53,8 +53,6 @@ data class SessionState(
             return if (supported == null || chosen in supported) chosen else null
         }
 
-    val webSearch: Boolean get() = info.webSearch && prefs.webSearch != false
-    val figures: Boolean get() = info.figures && prefs.figures != false
 }
 
 /**

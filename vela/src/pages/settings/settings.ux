@@ -1,0 +1,210 @@
+<template>
+  <!-- The main watch app's settings, minus what a quick app cannot do (assistant gesture): model, thinking
+       effort, vibration, unlink, version. Web search and drawings are always on, as in the main apps. Values live on the phone, which applies them to
+       this watch's requests; every change goes straight to it. -->
+  <stack class="page">
+    <list class="list">
+      <list-item type="head" class="head"><text class="header">{{ $t('settings.title') }}</text></list-item>
+      <list-item type="row" class="row" onclick="pick('model')">
+        <text class="label">{{ $t('settings.model') }}</text>
+        <text class="value">{{ modelName }}</text>
+      </list-item>
+      <list-item type="row" class="row" onclick="pick('effort')" if="{{ efforts.length > 0 }}">
+        <text class="label">{{ $t('settings.effort') }}</text>
+        <text class="value">{{ effortName }}</text>
+      </list-item>
+      <list-item type="toggle" class="row toggle-row" onclick="flip('haptics')">
+        <text class="label grow">{{ $t('settings.haptics') }}</text>
+        <div class="switch {{ haptics ? 'on' : '' }}"><div class="knob {{ haptics ? 'knob-on' : '' }}"></div></div>
+      </list-item>
+      <list-item type="row" class="row danger-row" onclick="askUnlink">
+        <text class="danger">{{ $t('settings.unlink') }}</text>
+      </list-item>
+      <list-item type="foot" class="foot"><text class="version">{{ $t('settings.version', { v: version }) }}</text></list-item>
+    </list>
+
+    <div class="scrim" if="{{ confirm }}">
+      <text class="question">{{ $t('settings.unlinkQ') }}</text>
+      <div class="answers">
+        <div class="round high ans" onclick="cancelUnlink"><text class="answer-no">✕</text></div>
+        <div class="round accent ans" onclick="unlink"><image class="answer-icon" src="/common/check-dark.png"></image></div>
+      </div>
+    </div>
+  </stack>
+</template>
+
+<script>
+import router from '@system.router'
+import app from '@system.app'
+
+export default {
+  private: {
+    modelName: '…',
+    effortName: '',
+    efforts: [],
+    haptics: true,
+    version: '',
+    confirm: false,
+  },
+
+  onInit() {
+    try {
+      this.version = app.getInfo().versionName
+    } catch (e) {
+      this.version = ''
+    }
+  },
+
+  onShow() {
+    const def = this.$app.$def
+    if (def.cache.settings) this.apply(def.cache.settings)
+    def.link.listen((m) => {
+      if (m.t === 'settings') {
+        def.cache.settings = m
+        def.cache.haptics = m.haptics !== false
+        this.apply(m)
+      } else if (m.t === 'state' && !m.linked) {
+        def.cache.linked = false
+        router.clear()
+        router.replace({ uri: '/pages/index' })
+      }
+    })
+    def.link.send({ t: 'settings' })
+  },
+
+  apply(s) {
+    const model = (s.models || []).filter((x) => x.id === s.model)[0]
+    this.modelName = model ? model.name : s.model || this.$t('settings.default')
+    this.efforts = s.efforts || []
+    const effort = this.efforts.filter((x) => x.id === s.effort)[0]
+    this.effortName = effort ? effort.name : this.$t('settings.default')
+    this.haptics = s.haptics !== false
+  },
+
+  pick(what) {
+    router.push({ uri: '/pages/pick', params: { what: what } })
+  },
+
+  flip(key) {
+    const def = this.$app.$def
+    const value = !this[key]
+    this[key] = value
+    if (def.cache.settings) def.cache.settings[key] = value
+    if (key === 'haptics') def.cache.haptics = value
+    def.link.send({ t: 'set', k: key, v: value })
+  },
+
+  askUnlink() {
+    this.confirm = true
+  },
+
+  cancelUnlink() {
+    this.confirm = false
+  },
+
+  unlink() {
+    this.confirm = false
+    this.$app.$def.link.send({ t: 'unlink' })
+  },
+}
+</script>
+
+<style>
+@import '../../common/theme.css';
+
+.list {
+  width: 100%;
+  height: 100%;
+}
+.head {
+  justify-content: center;
+  padding: 30px 0 12px 0;
+}
+.header {
+  font-size: 30px;
+  color: #ffb35c;
+  font-weight: bold;
+}
+.row {
+  flex-direction: column;
+  margin: 4px 24px;
+  padding: 18px 26px;
+  border-radius: 30px;
+  background-color: #1e1f24;
+}
+.toggle-row {
+  flex-direction: row;
+  align-items: center;
+}
+.grow {
+  flex: 1;
+}
+.label {
+  font-size: 28px;
+  color: #f1f1f1;
+}
+.value {
+  font-size: 24px;
+  color: #ffb35c;
+  margin-top: 2px;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+.switch {
+  width: 76px;
+  height: 44px;
+  border-radius: 22px;
+  background-color: #3f3f44;
+  padding: 4px;
+}
+.on {
+  background-color: #ffb35c;
+}
+.knob {
+  width: 36px;
+  height: 36px;
+  border-radius: 18px;
+  background-color: #8a857c;
+}
+.knob-on {
+  margin-left: 32px;
+  background-color: #1a1200;
+}
+.danger-row {
+  align-items: center;
+}
+.danger {
+  font-size: 28px;
+  color: #ffb4ab;
+}
+.foot {
+  justify-content: center;
+  padding: 16px 0 60px 0;
+}
+.version {
+  font-size: 22px;
+  color: #8a857c;
+}
+.question {
+  font-size: 28px;
+  line-height: 38px;
+  color: #f1f1f1;
+  text-align: center;
+  margin: 0 40px 36px 40px;
+}
+.answers {
+  flex-direction: row;
+  justify-content: center;
+}
+.ans {
+  margin: 0 22px;
+}
+.answer-no {
+  font-size: 40px;
+  color: #ffb35c;
+}
+.answer-icon {
+  width: 48px;
+  height: 48px;
+}
+</style>

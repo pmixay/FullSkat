@@ -1,0 +1,235 @@
+package com.fullskat.phone.ui.settings
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.fullskat.core.ui.theme.Ember
+import com.fullskat.phone.R
+import com.fullskat.phone.xiaomi.XiaomiBridge.Phase
+
+/**
+ * Xiaomi HyperOS (Redmi Watch 6 and other Vela watches): four steps like the Wear OS installer. 1 the paired watch and
+ * its auth key, 2 the Bluetooth link (kept by the phone in the background), 3 FullSkat Lite onto the watch, 4 link.
+ */
+@Composable
+fun ColumnScope.XiaomiSetupContent(
+    state: XiaomiSetupState,
+    actions: XiaomiActions,
+    onAllowPermissions: () -> Unit,
+) {
+    val saved = state.saved
+    val phase = state.bridge.phase
+    val connected = phase == Phase.CONNECTED
+    if (state.missingPermissions.isNotEmpty()) {
+        Column(Modifier.fillMaxWidth().background(Ember.userBubble, RoundedCornerShape(20.dp)).padding(16.dp)) {
+            Text(stringResource(R.string.xm_permissions), style = MaterialTheme.typography.bodyMedium, color = Ember.onUserBubble)
+            Spacer(Modifier.height(10.dp))
+            Button(onClick = onAllowPermissions) { Text(stringResource(R.string.iw_allow)) }
+        }
+    }
+
+    // 1: the watch and its key
+    StepCard(
+        number = 1,
+        title = stringResource(R.string.xm_step_watch),
+        step = if (saved != null) StepState.DONE else StepState.ACTIVE,
+        expanded = saved == null,
+        summary = saved?.name,
+    ) {
+        Bullet(stringResource(R.string.xm_watch_b1))
+        Bullet(stringResource(R.string.xm_watch_b2))
+        Bullet(stringResource(R.string.xm_watch_b3))
+        Spacer(Modifier.height(8.dp))
+        if (state.watches.isEmpty()) {
+            Note(stringResource(R.string.xm_no_paired))
+        } else {
+            state.watches.forEach { w ->
+                val selected = w.address == state.selected
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 3.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (selected) Ember.userBubble else Ember.surfaceLow)
+                        .clickable { actions.select(w.address) }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Spacer(Modifier.size(10.dp).background(if (selected) Ember.accent else Ember.outline, CircleShape))
+                    Column(Modifier.weight(1f)) {
+                        Text(w.name, style = MaterialTheme.typography.bodyLarge, color = if (selected) Ember.onUserBubble else MaterialTheme.colorScheme.onSurface)
+                        Text(w.address, style = MaterialTheme.typography.bodySmall, color = Ember.label, fontFamily = FontFamily.Monospace)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = state.key,
+            onValueChange = actions::setKey,
+            label = { Text(stringResource(R.string.xm_key)) },
+            placeholder = { Text("0123456789abcdef0123456789abcdef", fontFamily = FontFamily.Monospace) },
+            singleLine = true,
+            isError = state.key.isNotBlank() && !state.keyValid,
+            supportingText = { Text(stringResource(if (state.key.isNotBlank() && !state.keyValid) R.string.xm_key_invalid else R.string.xm_key_hint)) },
+            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Fold(stringResource(R.string.xm_key_where), openByDefault = false) {
+            Text(stringResource(R.string.xm_key_where_body), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.height(10.dp))
+        Button(
+            onClick = actions::connect,
+            enabled = state.selected != null && state.keyValid && state.missingPermissions.isEmpty(),
+        ) { Text(stringResource(R.string.xm_connect)) }
+    }
+
+    // 2: the link
+    StepCard(
+        number = 2,
+        title = stringResource(R.string.xm_step_connect),
+        step = when {
+            saved == null -> StepState.WAITING
+            connected -> StepState.DONE
+            else -> StepState.ACTIVE
+        },
+        expanded = saved != null && !connected,
+        summary = if (connected) stringResource(R.string.xm_connected_summary) + (state.bridge.battery?.let { " · $it%" } ?: "") else null,
+    ) {
+        when (phase) {
+            Phase.CONNECTING, Phase.OFF -> Searching(stringResource(R.string.xm_connecting))
+            Phase.AUTHENTICATING -> Searching(stringResource(R.string.xm_authenticating))
+            Phase.CONNECTED -> Unit
+            Phase.WAITING, Phase.FAILED -> {
+                ErrorText(stringResource(failureText(state.bridge.code)))
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = actions::retry) { Text(stringResource(R.string.xm_retry)) }
+                    if (state.bridge.code == "wrong_key") OutlinedButton(onClick = actions::forget) { Text(stringResource(R.string.xm_change_key)) }
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Note(stringResource(R.string.xm_one_app))
+    }
+
+    // 3: FullSkat Lite on the watch
+    val installed = state.bridge.appInstalled == true
+    StepCard(
+        number = 3,
+        title = stringResource(R.string.xm_step_install),
+        step = when {
+            !connected -> if (installed) StepState.DONE else StepState.WAITING
+            installed && state.bridge.installProgress == null -> StepState.DONE
+            else -> StepState.ACTIVE
+        },
+        expanded = connected && (!installed || state.bridge.installProgress != null || state.installError != null),
+        summary = if (installed) stringResource(R.string.xm_installed) else null,
+    ) {
+        if (!state.bundled) {
+            Note(stringResource(R.string.xm_not_bundled))
+            return@StepCard
+        }
+        val progress = state.bridge.installProgress
+        if (progress != null) {
+            Text(stringResource(R.string.xm_installing, (progress * 100).toInt()), style = MaterialTheme.typography.bodyMedium, color = Ember.label)
+            Spacer(Modifier.height(8.dp))
+            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth(), color = Ember.accent, trackColor = Ember.surfaceHigh)
+        } else {
+            Text(stringResource(R.string.xm_install_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            state.installError?.let {
+                Spacer(Modifier.height(6.dp))
+                ErrorText(stringResource(R.string.xm_install_failed), it)
+            }
+            Spacer(Modifier.height(10.dp))
+            Button(onClick = actions::install) { Text(stringResource(if (installed) R.string.xm_reinstall else R.string.xm_install)) }
+        }
+    }
+
+    // 4: link
+    StepCard(
+        number = 4,
+        title = stringResource(R.string.xm_step_link),
+        step = when {
+            state.linked -> StepState.DONE
+            installed -> StepState.ACTIVE
+            else -> StepState.WAITING
+        },
+        expanded = installed && !state.linked,
+        summary = if (state.linked) stringResource(R.string.xm_linked) else null,
+    ) {
+        if (!state.signedIn) {
+            Note(stringResource(R.string.xm_sign_in_first))
+            return@StepCard
+        }
+        Text(stringResource(R.string.xm_link_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(10.dp))
+        Button(onClick = actions::link) { Text(stringResource(R.string.xm_link)) }
+    }
+
+    if (saved != null) {
+        // How questions reach the phone, and why the app stays in the notifications.
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Ember.surface).padding(16.dp)) {
+            Text(stringResource(R.string.xm_mic_title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            Spacer(Modifier.height(4.dp))
+            Text(stringResource(R.string.xm_mic_body), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(10.dp))
+            Text(stringResource(R.string.xm_background_title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            Spacer(Modifier.height(4.dp))
+            Text(stringResource(R.string.xm_background_body), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (state.linked) TextButton(onClick = actions::unlink) { Text(stringResource(R.string.xm_unlink)) }
+            TextButton(onClick = actions::forget) { Text(stringResource(R.string.xm_forget), color = MaterialTheme.colorScheme.error) }
+        }
+        if (state.log.isNotEmpty()) {
+            Fold(stringResource(R.string.xm_details), openByDefault = false) {
+                Text(
+                    state.log.takeLast(40).joinToString("\n"),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = Ember.label,
+                )
+            }
+        }
+    }
+}
+
+private fun failureText(code: String?): Int = when (code) {
+    "wrong_key" -> R.string.xm_err_wrong_key
+    "bluetooth_off" -> R.string.xm_err_bluetooth_off
+    "permission" -> R.string.xm_err_permission
+    "no_answer", "timeout" -> R.string.xm_err_no_answer
+    "old_protocol" -> R.string.xm_err_old_protocol
+    "closed" -> R.string.xm_err_closed
+    else -> R.string.xm_err_io
+}

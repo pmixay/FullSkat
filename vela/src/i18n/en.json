@@ -1,0 +1,57 @@
+{
+  "app": "FullSkat",
+  "link": {
+    "title": "Link with your phone",
+    "hint": "On the phone: FullSkat → Settings → Link a watch → Xiaomi. This watch waits.",
+    "noPhone": "The phone is not connected. Open FullSkat on the phone.",
+    "noApp": "Install FullSkat on the phone, then link this watch there.",
+    "signedOut": "Sign up in FullSkat on the phone, then link again there.",
+    "offline": "The phone can't reach the server.",
+    "done": "Linked"
+  },
+  "list": {
+    "new": "New dialog",
+    "settings": "Settings",
+    "empty": "No dialogs yet",
+    "untitled": "Untitled",
+    "deleteQ": "Delete this dialog?"
+  },
+  "chat": {
+    "empty": "Tap the microphone and ask anything.",
+    "listening": "Listening…",
+    "tapToSend": "tap to send",
+    "thinking": "Thinking…",
+    "thinkingTitle": "Thinking",
+    "offline": "The phone is not connected",
+    "noMic": "No microphone. Connect the watch to the phone for calls (Bluetooth).",
+    "notHeard": "Didn't catch that",
+    "error": "Something went wrong",
+    "notSent": "Not sent"
+  },
+  "limit": {
+    "rate": "Slow down",
+    "daily": "Daily limit reached",
+    "quota": "Out of credits",
+    "busy": "Provider is busy",
+    "retryIn": "Try again in {t}",
+    "retryLater": "Try again later"
+  },
+  "settings": {
+    "title": "Settings",
+    "model": "Model",
+    "effort": "Thinking effort",
+    "haptics": "Vibration",
+    "unlink": "Unlink this watch",
+    "unlinkQ": "Unlink this watch? Dialogs stay on your phone and the server.",
+    "version": "Version {v}",
+    "default": "Default"
+  },
+  "time": {
+    "now": "now",
+    "min": "{n} min. ago",
+    "hour": "{n} hr. ago",
+    "yesterday": "yesterday"
+  },
+  "yes": "Yes",
+  "no": "No"
+}

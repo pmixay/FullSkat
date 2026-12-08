@@ -42,7 +42,6 @@
     <string name="collapse">Свернуть</string>
     <string name="scroll_to_latest">К последнему сообщению</string>
     <string name="settings_effort">Глубина размышлений</string>
-    <string name="settings_web_search">Поиск в интернете</string>
     <string name="effort_default">По умолчанию</string>
     <string name="effort_low">Низкая</string>
     <string name="effort_medium">Средняя</string>
@@ -66,7 +65,6 @@
     <string name="err_no_provider">Ни один поставщик модели не работает</string>
     <string name="err_model_unavailable">Модель недоступна. Выберите другую.</string>
     <string name="usage_left">Осталось %1$d%%</string>
-    <string name="settings_figures">Рисунки</string>
     <string name="sources_title">Источники (%1$d)</string>
     <string name="open_link">Открыть ссылку</string>
     <string name="opened_on_phone">Открыто на телефоне</string>

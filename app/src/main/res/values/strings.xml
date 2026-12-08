@@ -43,7 +43,6 @@
     <string name="collapse">Collapse</string>
     <string name="scroll_to_latest">Scroll to latest</string>
     <string name="settings_effort">Thinking effort</string>
-    <string name="settings_web_search">Web search</string>
     <string name="effort_default">Default</string>
     <string name="effort_low">Low</string>
     <string name="effort_medium">Medium</string>
@@ -67,7 +66,6 @@
     <string name="err_no_provider">No model provider is working</string>
     <string name="err_model_unavailable">Model unavailable. Pick another one.</string>
     <string name="usage_left">%1$d%% left</string>
-    <string name="settings_figures">Drawings</string>
     <string name="sources_title">Sources (%1$d)</string>
     <string name="open_link">Open link</string>
     <string name="opened_on_phone">Opened on phone</string>

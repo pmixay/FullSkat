@@ -25,3 +25,8 @@ __pycache__/
 .DS_Store
 # Claude Code agent worktrees (temporary checkouts of this repository)
 .claude/worktrees/
+# FullSkat Lite (vela/) build leftovers
+.temp_vela/
+vela/node_modules/
+vela/dist/
+vela/build/

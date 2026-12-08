@@ -1,0 +1,14 @@
+{
+  "name": "fullskat-lite",
+  "version": "1.0.0",
+  "private": true,
+  "description": "FullSkat Lite: the Xiaomi Vela (HyperOS) quick app for Redmi Watch 6, a thin client of the FullSkat phone app",
+  "scripts": {
+    "build": "aiot build",
+    "release": "aiot release",
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "aiot-toolkit": "2.0.5"
+  }
+}

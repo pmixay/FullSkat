@@ -1,0 +1,223 @@
+<template>
+  <!-- The dialog list, as on the main watch app: the name in amber, New and Settings as round icon buttons,
+       one card per dialog with its time; a long press asks to delete. Before linking: the waiting screen. -->
+  <stack class="page">
+    <div class="center" if="{{ !linked }}">
+      <image class="big-icon" src="/common/phone.png"></image>
+      <text class="title">{{ $t('link.title') }}</text>
+      <text class="hint">{{ problem || $t('link.hint') }}</text>
+    </div>
+
+    <list class="list" if="{{ linked }}">
+      <list-item type="head" class="head">
+        <text class="app-name">{{ $t('app') }}</text>
+        <div class="actions">
+          <div class="round accent act" onclick="newDialog"><image class="action-icon" src="/common/new.png"></image></div>
+          <div class="round high act" onclick="openSettings"><image class="action-icon" src="/common/settings.png"></image></div>
+        </div>
+        <text class="empty" if="{{ dialogs.length === 0 }}">{{ $t('list.empty') }}</text>
+      </list-item>
+      <list-item type="dialog" class="card" for="{{ dialogs }}" onclick="open($item.id)" onlongpress="askDelete($item.id)">
+        <text class="card-title">{{ $item.title || $t('list.untitled') }}</text>
+        <text class="card-time">{{ $item.when }}</text>
+      </list-item>
+    </list>
+
+    <div class="scrim" if="{{ pendingDelete }}">
+      <text class="question">{{ $t('list.deleteQ') }}</text>
+      <div class="answers">
+        <div class="round high ans" onclick="cancelDelete"><text class="answer-no">✕</text></div>
+        <div class="round accent ans" onclick="confirmDelete"><image class="action-icon" src="/common/check-dark.png"></image></div>
+      </div>
+    </div>
+  </stack>
+</template>
+
+<script>
+import router from '@system.router'
+import { relTime } from '../../common/util'
+
+export default {
+  private: {
+    linked: false,
+    problem: '',
+    dialogs: [],
+    pendingDelete: '',
+  },
+
+  onInit() {
+    const cache = this.$app.$def.cache
+    this.linked = cache.linked
+    this.show(cache.dialogs)
+  },
+
+  onShow() {
+    const link = this.$app.$def.link
+    link.listen((m) => this.onMessage(m))
+    link.send({ t: 'hello', v: 1 })
+    if (this.linked) link.send({ t: 'list' })
+    this.checkTimer = setTimeout(() => {
+      if (this.linked) return
+      link.diagnose((status) => {
+        if (status === 1001) this.problem = this.$t('link.noApp')
+        else if (status !== 0) this.problem = this.$t('link.noPhone')
+      })
+    }, 5000)
+  },
+
+  onHide() {
+    clearTimeout(this.checkTimer)
+  },
+
+  onMessage(m) {
+    const cache = this.$app.$def.cache
+    if (m.t === 'state') {
+      const was = this.linked
+      this.linked = cache.linked = !!m.linked
+      this.problem = m.linked ? '' : m.reason ? this.$t('link.' + m.reason) : ''
+      if (this.linked && !was) this.$app.$def.link.send({ t: 'list' })
+    } else if (m.t === 'dialogs') {
+      // At most 20 short titles: the phone trims them, the watch keeps nothing else.
+      cache.dialogs = m.items || []
+      this.show(cache.dialogs)
+    } else if (m.t === 'settings') {
+      cache.settings = m
+      cache.haptics = m.haptics !== false
+    } else if (m.t === 'closed') {
+      this.problem = this.$t('link.noPhone')
+    }
+  },
+
+  show(items) {
+    this.dialogs = items.map((d) => ({ id: d.id, title: d.title, when: relTime(this, d.at) }))
+  },
+
+  open(id) {
+    router.push({ uri: '/pages/chat', params: { id: id } })
+  },
+
+  newDialog() {
+    router.push({ uri: '/pages/chat', params: { id: '' } })
+  },
+
+  openSettings() {
+    router.push({ uri: '/pages/settings' })
+  },
+
+  askDelete(id) {
+    this.pendingDelete = id
+  },
+
+  cancelDelete() {
+    this.pendingDelete = ''
+  },
+
+  confirmDelete() {
+    const id = this.pendingDelete
+    this.pendingDelete = ''
+    const cache = this.$app.$def.cache
+    cache.dialogs = cache.dialogs.filter((d) => d.id !== id)
+    this.show(cache.dialogs)
+    this.$app.$def.link.send({ t: 'del', d: id })
+  },
+}
+</script>
+
+<style>
+@import '../../common/theme.css';
+
+.center {
+  width: 100%;
+  height: 100%;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding: 0 40px;
+}
+.big-icon {
+  width: 96px;
+  height: 96px;
+  margin-bottom: 18px;
+}
+.title {
+  font-size: 32px;
+  color: #f1f1f1;
+  text-align: center;
+}
+.hint {
+  font-size: 24px;
+  line-height: 32px;
+  color: #b8b3aa;
+  text-align: center;
+  margin-top: 14px;
+}
+.list {
+  width: 100%;
+  height: 100%;
+}
+.head {
+  flex-direction: column;
+  align-items: center;
+  padding-top: 28px;
+}
+.app-name {
+  font-size: 30px;
+  color: #ffb35c;
+  font-weight: bold;
+}
+.actions {
+  flex-direction: row;
+  justify-content: center;
+  margin: 14px 0 10px 0;
+}
+.act {
+  margin: 0 12px;
+}
+.action-icon {
+  width: 48px;
+  height: 48px;
+}
+.empty {
+  font-size: 26px;
+  color: #b8b3aa;
+  margin: 20px 48px;
+  text-align: center;
+}
+.card {
+  flex-direction: column;
+  margin: 4px 24px;
+  padding: 18px 26px;
+  border-radius: 30px;
+  background-color: #1e1f24;
+}
+.card-title {
+  font-size: 28px;
+  line-height: 36px;
+  color: #f1f1f1;
+  lines: 2;
+  text-overflow: ellipsis;
+}
+.card-time {
+  font-size: 22px;
+  color: #8a857c;
+  margin-top: 2px;
+}
+.question {
+  font-size: 30px;
+  line-height: 40px;
+  color: #f1f1f1;
+  text-align: center;
+  margin: 0 40px 36px 40px;
+}
+.answers {
+  flex-direction: row;
+  justify-content: center;
+}
+.ans {
+  margin: 0 22px;
+}
+.answer-no {
+  font-size: 40px;
+  color: #ffb35c;
+}
+</style>

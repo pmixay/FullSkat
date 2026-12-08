@@ -30,6 +30,8 @@ class PhoneContainer(context: Context) {
     val core = FullSkatCore(appContext, DeviceKind.PHONE)
     val turns = ChatTurns(core)
     val watchLinker = WatchLinker(appContext, this)
+    /** FullSkat Lite on a Xiaomi watch: the Bluetooth link, installs and the bridge to this account. */
+    val xiaomi by lazy { com.fullskat.phone.xiaomi.XiaomiBridge(this) }
 
     private val _signedOut = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 

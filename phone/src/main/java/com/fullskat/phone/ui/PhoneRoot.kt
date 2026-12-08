@@ -42,6 +42,7 @@ import com.fullskat.phone.ui.settings.DevicesScreen
 import com.fullskat.phone.ui.settings.DevicesViewModel
 import com.fullskat.phone.ui.settings.InstallWatchScreen
 import com.fullskat.phone.ui.settings.InstallWatchViewModel
+import com.fullskat.phone.ui.settings.XiaomiSetupViewModel
 import com.fullskat.phone.ui.settings.LinkViewModel
 import com.fullskat.phone.ui.settings.LinkWatchScreen
 import com.fullskat.phone.ui.settings.SettingsScreen
@@ -145,6 +146,7 @@ fun PhoneRoot(app: PhoneContainer) {
                 composable(Routes.INSTALL_WATCH) {
                     InstallWatchScreen(
                         viewModel { InstallWatchViewModel(app) },
+                        viewModel { XiaomiSetupViewModel(app) },
                         onBack = { nav.popBackStack() },
                         // Installed: link it next, in place of the installer.
                         onLinkWatch = { nav.navigate(Routes.LINK) { popUpTo(Routes.INSTALL_WATCH) { inclusive = true } } },

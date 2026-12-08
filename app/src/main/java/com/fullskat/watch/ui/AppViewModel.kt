@@ -94,14 +94,6 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { if (effort == null) core.sync.putPrefs(Prefs(), setOf("effort")) else core.sync.putPrefs(Prefs(effort = effort)) }
     }
 
-    fun setWebSearch(enabled: Boolean) {
-        viewModelScope.launch { core.sync.putPrefs(Prefs(webSearch = enabled)) }
-    }
-
-    fun setFigures(enabled: Boolean) {
-        viewModelScope.launch { core.sync.putPrefs(Prefs(figures = enabled)) }
-    }
-
     fun setHaptics(enabled: Boolean) {
         viewModelScope.launch { container.settings.setHaptics(enabled) }
     }
