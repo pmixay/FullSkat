@@ -345,8 +345,6 @@ private fun EmptyChat(model: String?) {
 private fun voiceErrorText(error: VoiceError): Int = when (error) {
     VoiceError.NOTHING_HEARD -> R.string.err_nothing_heard
     VoiceError.NO_PERMISSION -> R.string.err_mic_permission
-    VoiceError.NETWORK -> R.string.err_speech_network
-    VoiceError.BUSY -> R.string.err_speech_busy
     VoiceError.UNAVAILABLE -> R.string.err_speech_unavailable
     VoiceError.OTHER -> R.string.err_speech
 }

@@ -12,8 +12,8 @@ FullSkat is installed (HTTPS only; a path is dropped), or installs one on a VDS 
 self-signed certificate is shown as its SHA-256 fingerprint (of the DER certificate) and, once trusted,
 pinned: the app accepts that certificate and no other. The watch gets the address and pin from the phone.
 
-Speech is recognised on the device (the watch with its own model, the phone with Android's on-device
-recogniser); no audio is ever sent to the server.
+Speech is recognised on the device, the watch and the phone with the same on-device model (`core`'s
+`LocalSpeech`); no audio is ever sent to the server.
 
 ## Conventions
 

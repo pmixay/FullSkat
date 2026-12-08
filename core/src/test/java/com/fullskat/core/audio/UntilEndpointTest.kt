@@ -1,4 +1,4 @@
-package com.fullskat.watch.audio
+package com.fullskat.core.audio
 
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.toList

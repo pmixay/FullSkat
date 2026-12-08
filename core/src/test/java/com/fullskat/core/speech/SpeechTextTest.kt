@@ -1,4 +1,4 @@
-package com.fullskat.watch.speech
+package com.fullskat.core.speech
 
 import org.junit.Assert.assertEquals
 import org.junit.Test

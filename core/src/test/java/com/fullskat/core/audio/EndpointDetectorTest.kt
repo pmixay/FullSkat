@@ -1,4 +1,4 @@
-package com.fullskat.watch.audio
+package com.fullskat.core.audio
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

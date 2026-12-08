@@ -92,9 +92,7 @@
     <string name="err_mic_permission">Allow microphone access to dictate</string>
     <string name="err_nothing_heard">Nothing heard</string>
     <string name="err_speech">Speech recognition failed</string>
-    <string name="err_speech_network">Speech recognition needs a connection for this language</string>
-    <string name="err_speech_busy">Speech recognition is busy. Try again.</string>
-    <string name="err_speech_unavailable">Speech recognition is not available on this phone</string>
+    <string name="err_speech_unavailable">The speech model failed to load</string>
     <string name="err_no_camera">No camera app</string>
     <string name="err_rename">Couldn\'t rename. Check your connection.</string>
     <string name="err_unlink">Couldn\'t unlink the device. Check your connection.</string>

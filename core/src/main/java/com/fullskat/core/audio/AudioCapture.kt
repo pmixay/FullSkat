@@ -1,6 +1,7 @@
-package com.fullskat.watch.audio
+package com.fullskat.core.audio
 
 import android.annotation.SuppressLint
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
@@ -35,9 +36,13 @@ fun Flow<AudioFrame>.untilEndpoint(
 
 /**
  * 16 kHz mono PCM16 capture in 100 ms frames. The microphone is opened only while the
- * returned flow is collected and released as soon as collection stops.
+ * returned flow is collected and released as soon as collection stops. [source] and [device] pick the microphone:
+ * the default one for dictation, or (the phone, for a Xiaomi watch) a Bluetooth headset's call audio.
  */
-class AudioCapture {
+class AudioCapture(
+    private val source: Int = MediaRecorder.AudioSource.VOICE_RECOGNITION,
+    private val device: AudioDeviceInfo? = null,
+) {
     companion object {
         const val SAMPLE_RATE = 16_000
         const val FRAME_MS = 100
@@ -50,7 +55,7 @@ class AudioCapture {
         val minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val bufferSize = maxOf(minBuf, FRAME_BYTES * 4)
         val record = AudioRecord.Builder()
-            .setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
+            .setAudioSource(source)
             .setAudioFormat(
                 AudioFormat.Builder()
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
@@ -64,6 +69,7 @@ class AudioCapture {
             record.release()
             throw IllegalStateException("AudioRecord failed to initialize")
         }
+        device?.let { record.preferredDevice = it }
         val suppressor = if (NoiseSuppressor.isAvailable()) runCatching { NoiseSuppressor.create(record.audioSessionId) }.getOrNull() else null
         val agc = if (AutomaticGainControl.isAvailable()) runCatching { AutomaticGainControl.create(record.audioSessionId) }.getOrNull() else null
         suppressor?.enabled = true

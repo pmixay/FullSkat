@@ -20,7 +20,6 @@ import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.Locale
 
 /**
  * Answers FullSkat Lite on a Xiaomi watch for as long as one Bluetooth connection lasts (docs/XIAOMI.md, Messages).
@@ -116,7 +115,7 @@ class LiteSession(
             var lastPartial = 0L
             val heard = try {
                 mic.listen(
-                    watchAddress, Locale.getDefault(),
+                    watchAddress,
                     onPartial = { text ->
                         val now = System.currentTimeMillis()
                         if (now - lastPartial > 250) {

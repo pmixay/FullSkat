@@ -1,25 +1,47 @@
 package com.fullskat.phone.ui.chat
 
+import android.Manifest
 import android.content.Context
-import android.content.Intent
-import android.os.Build
-import android.os.Bundle
-import android.os.ParcelFileDescriptor
-import android.media.AudioFormat
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
-import java.util.Locale
+import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import com.fullskat.core.audio.AudioCapture
+import com.fullskat.core.audio.AudioFrame
+import com.fullskat.core.audio.EndpointDetector
+import com.fullskat.core.audio.untilEndpoint
+import com.fullskat.core.speech.ListenEvent
+import com.fullskat.core.speech.LocalSpeech
+import com.fullskat.core.speech.SpeechEngine
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.consumeAsFlow
+import kotlinx.coroutines.flow.produceIn
+import kotlinx.coroutines.launch
+import kotlin.math.ln
 
 /** Why dictation stopped without text. */
-enum class VoiceError { NOTHING_HEARD, NO_PERMISSION, NETWORK, BUSY, UNAVAILABLE, OTHER }
+enum class VoiceError { NOTHING_HEARD, NO_PERMISSION, UNAVAILABLE, OTHER }
 
 /**
- * Dictation with Android's own recogniser: the on-device one when the phone has it, else the default
- * service. Partial results arrive while the user speaks; [Listener.onFinal] ends a session. No audio reaches the
- * FullSkat server. Main thread only.
+ * Dictation with FullSkat's own on-device recogniser, the one the watch uses ([LocalSpeech]: sherpa-onnx with the
+ * streaming Russian Zipformer model), not Android's or Google's. Audio never leaves the phone. Words arrive while the
+ * user speaks; the utterance ends after 2.5 s of quiet once words were heard (as on the watch), on [stop], or after
+ * 30 s of silence. [Listener.onFinal] or [Listener.onError] ends a session. Main thread only.
  */
-class VoiceInput(private val context: Context, private val listener: Listener) {
+class VoiceInput(
+    private val context: Context,
+    private val listener: Listener,
+    private val engine: () -> SpeechEngine = { shared(context) },
+) {
     interface Listener {
         fun onPartial(text: String)
         fun onFinal(text: String)
@@ -27,114 +49,103 @@ class VoiceInput(private val context: Context, private val listener: Listener) {
         fun onError(error: VoiceError)
     }
 
-    private var recognizer: SpeechRecognizer? = null
-    private var heard = false
-    private var lastPartial = ""
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val main = Handler(Looper.getMainLooper())
+    private var job: Job? = null
+    private var stopSignal: MutableSharedFlow<Unit>? = null
+    /** Counts sessions, so a late level from an ended one is dropped. */
+    private var session = 0
 
-    val available: Boolean
-        get() = SpeechRecognizer.isRecognitionAvailable(context) || onDeviceAvailable()
+    /** The model is part of the app. */
+    val available: Boolean get() = true
 
-    val listening: Boolean get() = recognizer != null
+    val listening: Boolean get() = job?.isActive == true
 
-    private fun onDeviceAvailable(): Boolean =
-        runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(context) }.getOrDefault(false)
-
-    /** [audio]: 16 kHz mono 16-bit PCM to recognise instead of the microphone (API 33+, FullSkat Lite's headset). */
-    fun start(locale: Locale = Locale.getDefault(), audio: ParcelFileDescriptor? = null) {
+    /**
+     * Listens once. [frames]: the sound to recognise (16 kHz mono PCM16 frames, such as a Xiaomi watch's headset
+     * microphone); the phone's microphone when null.
+     */
+    fun start(frames: Flow<AudioFrame>? = null) {
         destroy()
-        source = audio
-        when {
-            onDeviceAvailable() -> begin(onDevice = true, locale)
-            SpeechRecognizer.isRecognitionAvailable(context) -> begin(onDevice = false, locale)
-            else -> listener.onError(VoiceError.UNAVAILABLE)
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            listener.onError(VoiceError.NO_PERMISSION)
+            return
+        }
+        val id = ++session
+        val stop = MutableSharedFlow<Unit>(replay = 1).also { stopSignal = it }
+        job = scope.launch {
+            val result = runCatching { recognise(id, frames ?: AudioCapture().frames(), stop) }
+            if (id != session) return@launch
+            job = null
+            stopSignal = null
+            result.fold(
+                onSuccess = { text -> if (text.isBlank()) listener.onError(VoiceError.NOTHING_HEARD) else listener.onFinal(text) },
+                onFailure = { e ->
+                    if (e is CancellationException) return@fold
+                    Log.w(TAG, "dictation failed", e)
+                    listener.onError(if (e is SpeechFailure) VoiceError.UNAVAILABLE else VoiceError.OTHER)
+                },
+            )
         }
     }
 
-    private var source: ParcelFileDescriptor? = null
-
-    private fun begin(onDevice: Boolean, locale: Locale) {
-        heard = false
-        lastPartial = ""
-        val r = if (onDevice) SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-        else SpeechRecognizer.createSpeechRecognizer(context)
-        recognizer = r
-        r.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) = Unit
-            override fun onBeginningOfSpeech() = Unit
-            override fun onRmsChanged(rmsdB: Float) = listener.onLevel(((rmsdB + 2f) / 12f).coerceIn(0f, 1f))
-            override fun onBufferReceived(buffer: ByteArray?) = Unit
-            override fun onEndOfSpeech() = Unit
-            override fun onEvent(eventType: Int, params: Bundle?) = Unit
-
-            override fun onPartialResults(partialResults: Bundle?) {
-                val text = partialResults.best() ?: return
-                if (text.isNotBlank()) {
-                    heard = true
-                    lastPartial = text
-                    listener.onPartial(text)
-                }
-            }
-
-            override fun onResults(results: Bundle?) {
-                val text = results.best()?.takeIf { it.isNotBlank() } ?: lastPartial
-                destroy()
-                if (text.isBlank()) listener.onError(VoiceError.NOTHING_HEARD) else listener.onFinal(text)
-            }
-
-            override fun onError(error: Int) {
-                // The on-device model may lack this language: the default (online) service can still try.
-                if (onDevice && !heard && error in LANGUAGE_ERRORS && SpeechRecognizer.isRecognitionAvailable(context)) {
-                    destroy()
-                    begin(onDevice = false, locale)
-                    return
-                }
-                val partial = lastPartial
-                destroy()
-                if (partial.isNotBlank()) listener.onFinal(partial) else listener.onError(map(error))
-            }
-        })
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale.toLanguageTag())
-            .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
-        val audio = source
-        if (audio != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            intent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, audio)
-                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
-                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
-                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, 16_000)
+    private suspend fun recognise(id: Int, frames: Flow<AudioFrame>, stop: MutableSharedFlow<Unit>): String = coroutineScope {
+        val speech = engine()
+        // The microphone opens right away and its frames wait while the model loads (about a second, the first
+        // time), so the first words are not lost.
+        val captured = frames.buffer(Channel.UNLIMITED).produceIn(this)
+        if (!speech.loaded) speech.warmUp()
+        val detector = EndpointDetector()
+        val pcm = captured.consumeAsFlow().untilEndpoint(detector, stopRequested = { stop.replayCache.isNotEmpty() }) { f ->
+            val value = level(f.rms)
+            main.post { if (id == session) listener.onLevel(value) }
         }
-        r.startListening(intent)
+        var final: String? = null
+        var last = ""
+        speech.listen(pcm, stop).collect { ev ->
+            when (ev) {
+                ListenEvent.Ready -> Unit
+                is ListenEvent.Partial -> if (ev.text.isNotBlank()) {
+                    detector.markTextReceived()
+                    last = ev.text
+                    listener.onPartial(ev.text)
+                }
+                is ListenEvent.Final -> final = ev.text
+                is ListenEvent.Error -> throw SpeechFailure(ev.message)
+            }
+        }
+        final?.takeIf { it.isNotBlank() } ?: last
     }
 
     /** Stops listening; the text heard so far still arrives as the final result. */
     fun stop() {
-        recognizer?.stopListening()
+        stopSignal?.tryEmit(Unit)
     }
 
+    /** Stops without a result. */
     fun destroy() {
-        recognizer?.let {
-            runCatching { it.cancel() }
-            it.destroy()
-        }
-        recognizer = null
+        session++
+        job?.cancel()
+        job = null
+        stopSignal = null
     }
 
-    private fun Bundle?.best(): String? = this?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+    private class SpeechFailure(message: String) : Exception(message)
 
-    private fun map(error: Int): VoiceError = when (error) {
-        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> VoiceError.NOTHING_HEARD
-        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> VoiceError.NO_PERMISSION
-        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER -> VoiceError.NETWORK
-        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> VoiceError.BUSY
-        in LANGUAGE_ERRORS -> VoiceError.UNAVAILABLE
-        else -> VoiceError.OTHER
-    }
+    companion object {
+        private const val TAG = "VoiceInput"
+        @Volatile private var engineInstance: LocalSpeech? = null
 
-    private companion object {
-        /** ERROR_LANGUAGE_NOT_SUPPORTED, ERROR_LANGUAGE_UNAVAILABLE. */
-        val LANGUAGE_ERRORS = setOf(12, 13)
+        /** One recogniser for the app: the model is loaded once and kept while the app runs. */
+        fun shared(context: Context): LocalSpeech =
+            engineInstance ?: synchronized(this) {
+                engineInstance ?: LocalSpeech(context.applicationContext).also { engineInstance = it }
+            }
+
+        /** A frame's loudness (RMS, 0..1 of full scale) as 0..1 for the level meter: quiet room 0, loud speech 1. */
+        fun level(rms: Float): Float = (ln(rms.coerceAtLeast(QUIET) / QUIET) / ln(LOUD / QUIET)).coerceIn(0f, 1f)
+
+        private const val QUIET = 0.004f
+        private const val LOUD = 0.2f
     }
 }

@@ -4,12 +4,12 @@ import android.app.Application
 import android.content.Context
 import com.fullskat.core.FullSkatCore
 import com.fullskat.core.net.DeviceKind
-import com.fullskat.watch.audio.AudioCapture
+import com.fullskat.core.audio.AudioCapture
 import com.fullskat.watch.data.prefs.SettingsRepository
 import com.fullskat.watch.domain.AssistantTurn
 import com.fullskat.watch.link.PhoneLink
 import com.fullskat.watch.ui.AppViewModel
-import com.fullskat.watch.speech.LocalSpeech
+import com.fullskat.core.speech.LocalSpeech
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

@@ -90,9 +90,7 @@
     <string name="err_mic_permission">Разрешите доступ к микрофону, чтобы диктовать</string>
     <string name="err_nothing_heard">Ничего не слышно</string>
     <string name="err_speech">Ошибка распознавания речи</string>
-    <string name="err_speech_network">Для этого языка распознаванию нужна сеть</string>
-    <string name="err_speech_busy">Распознавание занято. Попробуйте ещё раз.</string>
-    <string name="err_speech_unavailable">На этом телефоне нет распознавания речи</string>
+    <string name="err_speech_unavailable">Не удалось загрузить модель распознавания речи</string>
     <string name="err_no_camera">Нет приложения камеры</string>
     <string name="err_rename">Не удалось переименовать. Проверьте подключение.</string>
     <string name="err_unlink">Не удалось отвязать устройство. Проверьте подключение.</string>

@@ -1,4 +1,4 @@
-package com.fullskat.watch.audio
+package com.fullskat.core.audio
 
 /**
  * Client-side end-of-utterance detection on frame RMS levels. It exists to stop streaming

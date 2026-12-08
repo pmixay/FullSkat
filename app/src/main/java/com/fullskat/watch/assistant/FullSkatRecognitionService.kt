@@ -6,9 +6,9 @@ import android.speech.RecognitionService
 import android.speech.SpeechRecognizer
 import android.util.Log
 import com.fullskat.watch.FullSkatApp
-import com.fullskat.watch.audio.EndpointDetector
-import com.fullskat.watch.audio.untilEndpoint
-import com.fullskat.watch.speech.ListenEvent
+import com.fullskat.core.audio.EndpointDetector
+import com.fullskat.core.audio.untilEndpoint
+import com.fullskat.core.speech.ListenEvent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job

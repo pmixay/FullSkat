@@ -1,4 +1,4 @@
-package com.fullskat.watch.speech
+package com.fullskat.core.speech
 
 import android.content.Context
 import android.util.Log
@@ -17,21 +17,22 @@ import java.io.File
 
 /**
  * On-device Russian speech recognition: sherpa-onnx with the streaming Zipformer "small-ru-vosk"
- * transducer (int8, ~23 MB, Apache-2.0). Audio never leaves the watch.
+ * transducer (int8, ~23 MB, Apache-2.0), used by the watch app and the phone app alike. Audio never leaves the
+ * device.
  *
  * Why this model: it is the only Russian model that streams (words appear while you are still
  * talking) and is small enough for a watch. The offline Russian models (GigaAM, Zipformer-ru) are
  * 60-200 MB and cannot give live partials; T-one (123 MB, telephone-band) is too heavy.
  */
-class LocalSpeech(private val context: Context) {
+class LocalSpeech(private val context: Context) : SpeechEngine {
     private val lock = Any()
     @Volatile private var recognizer: OnlineRecognizer? = null
 
     /** Lock-free: callers on the main thread must not wait for a model load that is still in progress. */
-    val loaded: Boolean get() = recognizer != null
+    override val loaded: Boolean get() = recognizer != null
 
     /** Loads the model (about a second) so the first utterance starts without delay. */
-    suspend fun warmUp() {
+    override suspend fun warmUp() {
         withContext(Dispatchers.Default) { runCatching { recognizer() }.onFailure { Log.w(TAG, "warm-up failed", it) } }
     }
 
@@ -77,7 +78,7 @@ class LocalSpeech(private val context: Context) {
      * Recognises one utterance. [audio] is 16 kHz mono PCM16 little-endian; collection of it stops
      * (and the final transcript is produced) when [stopSignal] emits or [audio] completes.
      */
-    fun listen(audio: Flow<ByteArray>, stopSignal: Flow<Unit>): Flow<ListenEvent> = channelFlow {
+    override fun listen(audio: Flow<ByteArray>, stopSignal: Flow<Unit>): Flow<ListenEvent> = channelFlow {
         val rec = try {
             recognizer()
         } catch (e: Throwable) {
