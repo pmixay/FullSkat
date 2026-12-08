@@ -41,6 +41,8 @@ class XiaomiBridge(private val container: PhoneContainer) {
         val phase: Phase = Phase.OFF,
         val code: String? = null,
         val appInstalled: Boolean? = null,
+        /** FullSkat Lite on the watch is older than the one this phone app carries. */
+        val appOutdated: Boolean = false,
         val battery: Int? = null,
         val installProgress: Float? = null,
     )
@@ -169,9 +171,17 @@ class XiaomiBridge(private val container: PhoneContainer) {
                     launch { ch.messages.collect { m -> launch { runCatching { session.onMessage(m) }.onFailure { log("message failed: $it") } } } }
                     launch {
                         val app = runCatching { ch.find() }.getOrNull()
-                        _status.update { it.copy(appInstalled = app != null) }
+                        val bundled = if (app != null) bundledRpk(container.appContext) else null
+                        val outdated = bundled != null && store.liteVersion < bundled.versionCode
+                        _status.update { it.copy(appInstalled = app != null, appOutdated = outdated) }
                         // Nothing is sent to it unasked: opening its channel could bring the app up on the watch.
                         log(if (app != null) "FullSkat Lite is installed" else "FullSkat Lite is not installed")
+                        if (outdated && store.liteTried != bundled!!.versionCode) {
+                            // The phone app was updated: bring the watch app along, once per version.
+                            store.liteTried = bundled.versionCode
+                            log("updating FullSkat Lite to ${bundled.versionName}")
+                            runCatching { install(bundled) }.onFailure { log("update failed: $it") }
+                        }
                     }
                     launch {
                         // The battery now and then: a cheap request that also keeps an idle link in use.
@@ -197,7 +207,8 @@ class XiaomiBridge(private val container: PhoneContainer) {
         val ch = channel ?: throw XiaomiException(XiaomiException.CLOSED, "the watch is not connected")
         try {
             ch.install(rpk) { p -> _status.update { it.copy(installProgress = p) } }
-            _status.update { it.copy(appInstalled = true, installProgress = null) }
+            store.liteVersion = rpk.versionCode
+            _status.update { it.copy(appInstalled = true, appOutdated = false, installProgress = null) }
             log("installed ${rpk.id} ${rpk.versionName}")
         } catch (e: Exception) {
             _status.update { it.copy(installProgress = null) }

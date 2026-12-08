@@ -401,7 +401,14 @@
     <string name="xm_key_hint">32 шестнадцатеричных символа</string>
     <string name="xm_key_invalid">Ключ — это 32 символа 0–9 и a–f</string>
     <string name="xm_key_where">Где взять ключ?</string>
-    <string name="xm_key_where_body">Ключ создаётся при подключении часов в Mi Fitness и хранится в часах. Инструкции, например руководство Gadgetbridge для устройств Xiaomi, показывают, как получить его из аккаунта Mi или из Mi Fitness. Повторное подключение в Mi Fitness создаёт новый ключ.</string>
+    <string name="xm_key_where_body">Mi Fitness создаёт ключ при подключении часов и хранит его копию. Получить его можно любым из способов; вставьте ключ или всю строку, где он есть:</string>
+    <string name="xm_key_from_log">Из журналов Mi Fitness, без root: подключите телефон к компьютеру по USB и откройте Android/data/com.xiaomi.wearable/files/log (Mi Health: com.mi.health). В самом новом файле .log найдите последний encryptKey (или authKey, token), за которым идут 32 символа 0–9 и a–f.</string>
+    <string name="xm_key_from_account">Из аккаунта Mi, на компьютере: открытая утилита huami-token с параметрами huami-token --method xiaomi --email … --password … --bt_keys выводит ключи часов вашего аккаунта.</string>
+    <string name="xm_key_from_root">На телефоне с root: в /data/data/com.xiaomi.wearable/databases/device_db ключ лежит в таблице device, в столбце detail (encryptKey или auth_key).</string>
+    <string name="xm_key_keep">Не отвязывайте потом часы в Mi Fitness: это создаст новый ключ. Остановить или удалить Mi Fitness можно и нужно — часы работают только с одним приложением на телефоне.</string>
+    <string name="xm_outdated">Есть обновление</string>
+    <string name="xm_update_body">В этом приложении новая версия FullSkat Lite. Она установится сама при подключении часов; можно обновить и сейчас.</string>
+    <string name="xm_update">Обновить</string>
     <string name="xm_connect">Подключить</string>
     <string name="xm_step_connect">Связь по Bluetooth</string>
     <string name="xm_connecting">Подключение к часам…</string>

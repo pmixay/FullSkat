@@ -691,6 +691,11 @@ val area = PI * r * r // 28.27
         XiaomiSetupState(watches = listOf(redmi), selected = redmi.address, key = "7f3a 9c21 0b8e 44d1 a6c2 3e90 5b7d 18f4"),
     )
 
+    @Test fun xiaomi_key_help() = xiaomi(
+        "56_xiaomi_key_help",
+        XiaomiSetupState(watches = listOf(redmi), selected = redmi.address),
+    )
+
     @Test fun xiaomi_wrong_key() = xiaomi(
         "51_xiaomi_wrong_key",
         XiaomiSetupState(saved = redmiSaved, bridge = XiaomiBridge.Status(XiaomiBridge.Phase.FAILED, code = "wrong_key")),
@@ -709,6 +714,11 @@ val area = PI * r * r // 28.27
             log = listOf("09:21:04 connecting to Redmi Watch 6 7C2E", "09:21:05 protocol version: 2", "09:21:06 authenticated", "09:21:06 FullSkat Lite is installed"),
         ),
         toEnd = true,
+    )
+
+    @Test fun xiaomi_update() = xiaomi(
+        "55_xiaomi_update",
+        XiaomiSetupState(saved = redmiSaved, linked = true, bridge = XiaomiBridge.Status(XiaomiBridge.Phase.CONNECTED, appInstalled = true, appOutdated = true, battery = 82)),
     )
 
     @Config(qualifiers = "+ru")

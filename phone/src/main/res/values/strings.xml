@@ -399,7 +399,14 @@
     <string name="xm_key_hint">32 hexadecimal characters</string>
     <string name="xm_key_invalid">An auth key has 32 characters 0–9 and a–f</string>
     <string name="xm_key_where">Where is the auth key?</string>
-    <string name="xm_key_where_body">The key is made when the watch is paired with Mi Fitness, and the watch keeps it. Tools such as Gadgetbridge\'s guide for Xiaomi devices show how to read it from your Mi account or from Mi Fitness. Pairing the watch again with Mi Fitness makes a new key.</string>
+    <string name="xm_key_where_body">Mi Fitness makes the key when it pairs the watch, and keeps a copy. Any of these gets it; paste the key, or the whole line that holds it:</string>
+    <string name="xm_key_from_log">From Mi Fitness\'s logs, no root: connect the phone to a computer by USB and open Android/data/com.xiaomi.wearable/files/log (Mi Health: com.mi.health). In the newest .log file, find the last encryptKey (or authKey, token) followed by 32 characters 0–9 and a–f.</string>
+    <string name="xm_key_from_account">From your Mi account, on a computer: the open-source huami-token tool, run as huami-token --method xiaomi --email … --password … --bt_keys, lists the keys of the watches on your account.</string>
+    <string name="xm_key_from_root">On a rooted phone: in /data/data/com.xiaomi.wearable/databases/device_db, the table device holds the key in the detail column (encryptKey or auth_key).</string>
+    <string name="xm_key_keep">Don\'t unpair the watch in Mi Fitness afterwards: that makes a new key. Force-stopping or uninstalling Mi Fitness is fine, and is needed, as the watch talks to one phone app at a time.</string>
+    <string name="xm_outdated">Update ready</string>
+    <string name="xm_update_body">This phone app carries a newer FullSkat Lite. It updates by itself when the watch connects; you can also update now.</string>
+    <string name="xm_update">Update</string>
     <string name="xm_connect">Connect</string>
     <string name="xm_step_connect">Connect over Bluetooth</string>
     <string name="xm_connecting">Connecting to the watch…</string>

@@ -23,16 +23,51 @@ phone's account. Only short plain texts travel to the watch.
 ## Installing (phone: Settings → Install the watch app → Xiaomi HyperOS)
 
 1. **Watch and key.** Pair the watch with Mi Fitness as usual: that creates the Bluetooth bond and the watch's call
-   audio (hands-free) profile. Get the watch's 16-byte **auth key** (32 hex characters, made at pairing). Gadgetbridge's
-   guide for Xiaomi devices describes how to read it from the Mi account or Mi Fitness. Force-stop Mi Fitness, pick the
-   watch in FullSkat (bonded devices named like `Redmi Watch 6 XXXX`) and enter the key.
+   audio (hands-free) profile. Get the watch's 16-byte **auth key** (32 hex characters, made at pairing; see
+   [Getting the auth key](#getting-the-auth-key)). Force-stop Mi Fitness, pick the watch in FullSkat (bonded devices
+   named like `Redmi Watch 6 XXXX`) and enter the key, or paste the whole log line or record that holds it.
 2. **Connect.** The phone opens RFCOMM to the watch and authenticates with the key. It then keeps the connection in
    `LiteBridgeService`, a foreground service with a notification, and reconnects with back-off (5 s up to 60 s). Once
    connected, it asks the system once to associate the watch as a companion device. That lets the service start again
    in the background when the watch comes near (`LiteCompanionService`).
 3. **Install.** The phone app carries the rpk (asset `watch/fullskat-lite.rpk`, built by CI from `vela/`) and uploads it.
+   CI writes the build number into the rpk's `versionCode` (`npm run stamp`): the watch takes a new package only when
+   that number grows. The phone remembers the version it installed. When a phone update carries a newer one, the
+   phone installs it once the watch connects, one attempt per version, and setup also offers Update.
 4. **Link.** FullSkat Lite uses the phone's account from then on. "Unlink this watch" on the watch, or Unlink on the
    phone, stops that.
+
+## Getting the auth key
+
+Mi Fitness (package `com.xiaomi.wearable`; Mi Health: `com.mi.health`) makes the key when it pairs the watch and keeps a
+copy. The watch keeps it until it is paired again. Any of these ways gets it:
+
+1. **Mi Fitness logs, no root.** Connect the phone to a computer by USB (file transfer) or use `adb`, and open
+   `Android/data/com.xiaomi.wearable/files/log/`. The file names vary by version (`XiaomiFit.device.log`,
+   `XiaomiFit.main.log`, `Transfer.device.log`, ...). Look for the last `encryptKey`, `authKey` or `token` followed by
+   32 hex characters. File managers on the phone itself usually cannot open `Android/data` on Android 11 and later.
+2. **The Mi account, on a computer.** The open-source `huami-token` tool signs in to the Mi account and lists the keys of
+   its bound watches: `huami-token --method xiaomi --email <email> --password <password> --bt_keys`. An account with
+   extra sign-in checks (two-step verification, captcha) may not work with it.
+3. **A rooted phone.** Run `sqlite3 /data/data/com.xiaomi.wearable/databases/device_db "select detail from device"`.
+   The key is in the JSON as `encryptKey` or `auth_key`.
+
+Unpairing the watch in Mi Fitness, or resetting the watch, makes a new key. Force-stopping or uninstalling Mi Fitness
+keeps the key, and Mi Fitness must not be running while FullSkat serves the watch.
+
+## What the firmware allows (checked December 2026)
+
+- **Microphone:** Xiaomi's quick-app reference lists `@system.record` (recording, with PCM frames) as supported on the
+  Xiaomi Watch S5 only. Redmi Watch 6, Redmi Watch 5, Watch S4, S3 and the Bands are listed as not supported. On such
+  watches the call returns error 203 ("not supported"), not a permission error, so neither a permission nor a
+  signature unlocks it. `@system.audio` only plays sound. This is why FullSkat Lite uses the headset way.
+- **Other formats:** the rpk quick app is the only third-party app format documented, by Xiaomi or by the community
+  tools (AstroBox, WGPro, Notify for Xiaomi). Vela's native C/C++ apps are built into the firmware: openvela documents
+  them for development boards and its own firmware builds, with no install path on retail watches. No source describes
+  a higher-privilege rpk or install mode. Watch faces were not examined.
+- **Signature:** the rpk certificate is checked against the Android companion app for `system.interconnect` messages
+  relayed by Mi Fitness. FullSkat is itself the phone side, so the debug certificate is enough for the link.
+- **Limits:** about 20 quick apps per watch. The watch reuses its cached package unless `versionCode` grows.
 
 ## The phone ↔ watch protocol (phone side, `phone/.../xiaomi/`)
 

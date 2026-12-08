@@ -30,19 +30,39 @@ class XiaomiStore(context: Context) {
         get() = prefs.getBoolean(HAPTICS, true)
         set(value) = prefs.edit().putBoolean(HAPTICS, value).apply()
 
+    /** The versionCode of the FullSkat Lite this phone last installed on the watch; 0 when unknown. */
+    var liteVersion: Int
+        get() = prefs.getInt(LITE_VERSION, 0)
+        set(value) = prefs.edit().putInt(LITE_VERSION, value).apply()
+
+    /** The bundled versionCode last tried as an automatic update, so a refused package is not pushed on every connect. */
+    var liteTried: Int
+        get() = prefs.getInt(LITE_TRIED, 0)
+        set(value) = prefs.edit().putInt(LITE_TRIED, value).apply()
+
     companion object {
         private const val ADDRESS = "address"
         private const val NAME = "name"
         private const val KEY = "key"
         private const val LINKED = "linked"
         private const val HAPTICS = "haptics"
+        private const val LITE_VERSION = "lite_version"
+        private const val LITE_TRIED = "lite_tried"
 
-        /** The 16-byte auth key from 32 hex characters (spaces and a 0x prefix allowed); null if it is not one. */
+        /**
+         * The 16-byte auth key from 32 hex characters (spaces, colons, dashes and a 0x prefix allowed), or from a
+         * pasted Mi Fitness log line or database record that names it (encryptKey, authKey, auth_key, token): the
+         * last such key in the text. Null if there is none.
+         */
         fun parseKey(text: String): ByteArray? {
             val s = text.trim().removePrefix("0x").removePrefix("0X").filter { !it.isWhitespace() && it != ':' && it != '-' }
-            if (s.length != 32 || s.any { Character.digit(it, 16) < 0 }) return null
-            return s.unhex()
+            if (s.length == 32 && s.all { Character.digit(it, 16) >= 0 }) return s.unhex()
+            val named = NAMED_KEY.findAll(text).lastOrNull() ?: return null
+            return named.groupValues[1].unhex()
         }
+
+        private val NAMED_KEY =
+            Regex("""(?:encryptKey|encrypt_key|authKey|auth_key|huamiAuthKey|token)\\?["']?\s*[:=]\s*\\?["']?(?:0x)?([0-9a-fA-F]{32})(?![0-9a-fA-F])""")
 
         /** Xiaomi / Redmi watches that speak the protocol FullSkat uses (Bluetooth names end in 4 hex digits). */
         val NAME_PATTERN = Regex("^(Redmi|REDMI|Xiaomi) (Watch|Smart Band|Band).*", RegexOption.IGNORE_CASE)

@@ -114,10 +114,15 @@ jobs:
 
       - name: Build FullSkat Lite (rpk)
         working-directory: vela
+        env:
+          # The same numbers as the APKs: the watch takes a new package only when versionCode grows.
+          FULLSKAT_VERSION_CODE: ${{ github.run_number }}
+          FULLSKAT_VERSION_NAME: ${{ github.ref_type == 'tag' && github.ref_name || format('1.0.{0}', github.run_number) }}
         run: |
           set -e
           npm ci --no-audit --no-fund
           npm test
+          npm run stamp
           npm run build
           ls -la dist
 

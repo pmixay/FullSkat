@@ -103,8 +103,15 @@ fun ColumnScope.XiaomiSetupContent(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
             modifier = Modifier.fillMaxWidth(),
         )
-        Fold(stringResource(R.string.xm_key_where), openByDefault = false) {
+        // Open while there is no key yet: most people have never seen it.
+        Fold(stringResource(R.string.xm_key_where), openByDefault = state.saved == null && state.key.isBlank()) {
             Text(stringResource(R.string.xm_key_where_body), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(6.dp))
+            Bullet(stringResource(R.string.xm_key_from_log))
+            Bullet(stringResource(R.string.xm_key_from_account))
+            Bullet(stringResource(R.string.xm_key_from_root))
+            Spacer(Modifier.height(6.dp))
+            Text(stringResource(R.string.xm_key_keep), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.height(10.dp))
         Button(
@@ -149,11 +156,11 @@ fun ColumnScope.XiaomiSetupContent(
         title = stringResource(R.string.xm_step_install),
         step = when {
             !connected -> if (installed) StepState.DONE else StepState.WAITING
-            installed && state.bridge.installProgress == null -> StepState.DONE
+            installed && !state.bridge.appOutdated && state.bridge.installProgress == null -> StepState.DONE
             else -> StepState.ACTIVE
         },
-        expanded = connected && (!installed || state.bridge.installProgress != null || state.installError != null),
-        summary = if (installed) stringResource(R.string.xm_installed) else null,
+        expanded = connected && (!installed || state.bridge.appOutdated || state.bridge.installProgress != null || state.installError != null),
+        summary = if (installed) stringResource(if (state.bridge.appOutdated) R.string.xm_outdated else R.string.xm_installed) else null,
     ) {
         if (!state.bundled) {
             Note(stringResource(R.string.xm_not_bundled))
@@ -165,13 +172,19 @@ fun ColumnScope.XiaomiSetupContent(
             Spacer(Modifier.height(8.dp))
             LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth(), color = Ember.accent, trackColor = Ember.surfaceHigh)
         } else {
-            Text(stringResource(R.string.xm_install_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(if (installed && state.bridge.appOutdated) R.string.xm_update_body else R.string.xm_install_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             state.installError?.let {
                 Spacer(Modifier.height(6.dp))
                 ErrorText(stringResource(R.string.xm_install_failed), it)
             }
             Spacer(Modifier.height(10.dp))
-            Button(onClick = actions::install) { Text(stringResource(if (installed) R.string.xm_reinstall else R.string.xm_install)) }
+            Button(onClick = actions::install) {
+                Text(stringResource(when {
+                    installed && state.bridge.appOutdated -> R.string.xm_update
+                    installed -> R.string.xm_reinstall
+                    else -> R.string.xm_install
+                }))
+            }
         }
     }
 

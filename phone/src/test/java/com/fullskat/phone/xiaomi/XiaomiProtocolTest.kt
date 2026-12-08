@@ -16,6 +16,19 @@ class XiaomiProtocolTest {
     private val wn = "101112131415161718191a1b1c1d1e1f".unhex()
     private val authKey = "00112233445566778899aabbccddeeff".unhex()
 
+    @Test fun authKeyFromTypedTextOrPastedLines() {
+        val key = "0123456789abcdef0123456789abcdef"
+        fun parsed(text: String) = XiaomiStore.parseKey(text)?.hex()
+        assertEquals(key, parsed(key))
+        assertEquals(key, parsed("0x0123 4567 89AB CDEF 0123:4567-89ab-cdef")?.lowercase())
+        assertEquals(key, parsed("""2026-01-02 10:00:01 I/Device: bind ok, "encryptKey":"$key", "mac":"AA:BB""""))
+        assertEquals(key, parsed("""detail = {\"auth_key\":\"$key\",\"sn\":\"x\"}"""))
+        assertEquals(key, parsed("token=ffffffffffffffffffffffffffffffff\nauthKey: $key"))
+        assertNull(parsed("0123456789abcdef"))
+        assertNull(parsed("encryptKey: ${key}00"))
+        assertNull(parsed("hello"))
+    }
+
     @Test fun crc16Arc() {
         assertEquals(0xBB3D, SppV2.crc16("123456789".toByteArray()))
         assertEquals(0, SppV2.crc16(ByteArray(0)))
