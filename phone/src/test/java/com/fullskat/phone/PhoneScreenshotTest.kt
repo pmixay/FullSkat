@@ -1,5 +1,7 @@
 package com.fullskat.phone
 
+import com.fullskat.phone.xiaomi.MiAccount
+import com.fullskat.phone.ui.settings.MiAccountState
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.LinearGradient
@@ -695,6 +697,41 @@ val area = PI * r * r // 28.27
         "56_xiaomi_key_help",
         XiaomiSetupState(watches = listOf(redmi), selected = redmi.address),
     )
+
+    @Test fun xiaomi_account_captcha() = xiaomi(
+        "57_xiaomi_account_captcha",
+        XiaomiSetupState(
+            watches = listOf(redmi), selected = redmi.address,
+            account = MiAccountState(open = true, user = "me@example.com", password = "secret-pass", captcha = captchaPng(), captchaText = "x7k"),
+        ),
+        toEnd = false,
+    )
+
+    @Test fun xiaomi_account_found() = xiaomi(
+        "58_xiaomi_account_found",
+        XiaomiSetupState(
+            watches = listOf(redmi), selected = redmi.address, key = "7f3a9c210b8e44d1a6c23e905b7d18f4",
+            account = MiAccountState(
+                user = "me@example.com", used = "Redmi Watch 6",
+                found = listOf(
+                    MiAccount.AccountWatch("Redmi Watch 6", redmi.address, "7f3a9c210b8e44d1a6c23e905b7d18f4"),
+                    MiAccount.AccountWatch("Xiaomi Smart Band 9", "5C:E5:0C:12:34:56", "00112233445566778899aabbccddeeff"),
+                ),
+            ),
+        ),
+    )
+
+    /** A stand-in for the captcha picture the account site sends. */
+    private fun captchaPng(): ByteArray {
+        val bitmap = android.graphics.Bitmap.createBitmap(132, 48, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bitmap)
+        canvas.drawColor(android.graphics.Color.WHITE)
+        val paint = android.graphics.Paint().apply { color = android.graphics.Color.rgb(40, 60, 140); textSize = 34f; isAntiAlias = true; textSkewX = -0.25f }
+        canvas.drawText("x7kQ", 18f, 36f, paint)
+        paint.strokeWidth = 2f
+        canvas.drawLine(6f, 30f, 126f, 14f, paint)
+        return java.io.ByteArrayOutputStream().also { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+    }
 
     @Test fun xiaomi_wrong_key() = xiaomi(
         "51_xiaomi_wrong_key",

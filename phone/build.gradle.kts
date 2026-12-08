@@ -218,6 +218,7 @@ dependencies {
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation(libs.junit)
+    testImplementation("com.squareup.okhttp3:mockwebserver:${libs.versions.okhttp.get()}")
     testImplementation("org.json:json:20260814") // the real org.json for JVM tests (android.jar only has stubs)
     testImplementation("org.robolectric:robolectric:4.17")
     testImplementation("androidx.test:core:1.8.0-alpha01")

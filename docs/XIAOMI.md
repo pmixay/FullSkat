@@ -40,7 +40,30 @@ phone's account. Only short plain texts travel to the watch.
 ## Getting the auth key
 
 Mi Fitness (package `com.xiaomi.wearable`; Mi Health: `com.mi.health`) makes the key when it pairs the watch and keeps a
-copy. The watch keeps it until it is paired again. Any of these ways gets it:
+copy. The watch keeps it until it is paired again.
+
+**In FullSkat:** "Get the key from my Mi account" in step 1 signs in to the account Mi Fitness uses and fills in the
+key of the chosen watch (matched by its Bluetooth address) (`MiAccount`, `MiCloudCrypto`):
+
+- `account.xiaomi.com`: `pass/serviceLogin` (sid `miothealth`, JSON), then `pass/serviceLoginAuth2` with the upper-case
+  MD5 of the password, then the returned `location` with `clientSign` = Base64(SHA-1(`nonce=<nonce>&<ssecurity>`)),
+  which sets `serviceToken`. A captcha (`captchaUrl`) is shown in the form and posted again as `captCode`.
+- Two-step verification (`notificationUrl`) opens Xiaomi's own pages in a browser view that starts with the
+  sign-in's cookies. When the pages go to `serviceLoginAuth2/end`, the phone fetches that address itself: its
+  `extension-pragma` header carries `ssecurity`, and its redirect leads to the `sts` address that sets
+  `serviceToken`. If that address is missed, the pass token the verification left in the cookies signs in again.
+- `POST https://hlth.io.mi.com/app/v1/source/get_source_list` with `data={"page_size":50,"status":1}`, encrypted the
+  Mi Fitness way: nonce = 8 random bytes ‖ minutes since 1970, key = SHA-256(ssecurity ‖ nonce), parameters and the
+  answer in RC4 with the first 1024 bytes dropped, SHA-1 signatures `rc4_hash__` and `signature`. Each entry's
+  `detail` holds `mac` and `auth_key`.
+
+The password is only hashed for the request and nothing about the account is stored, apart from a random device id
+(so a second sign-in is not a new device). The flow follows the MIT-licensed huami-token and
+Xiaomi-cloud-tokens-extractor projects. Its encryption is tested against huami-token's captured Mi Fitness traffic
+(`XiaomiAccountTest`), and the whole flow against a fake account site. Xiaomi can change this flow at any time; the
+other ways below still work then.
+
+Without signing in, any of these ways gets the key:
 
 1. **Mi Fitness logs, no root.** Connect the phone to a computer by USB (file transfer) or use `adb`, and open
    `Android/data/com.xiaomi.wearable/files/log/`. The file names vary by version (`XiaomiFit.device.log`,

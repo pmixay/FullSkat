@@ -22,6 +22,7 @@ import com.fullskat.phone.PhoneContainer
 import com.fullskat.phone.xiaomi.LiteBridgeService
 import com.fullskat.phone.xiaomi.XiaomiBridge
 import com.fullskat.phone.xiaomi.XiaomiException
+import com.fullskat.phone.xiaomi.MiAccount
 import com.fullskat.phone.xiaomi.XiaomiStore
 import kotlinx.coroutines.launch
 
@@ -41,9 +42,28 @@ data class XiaomiSetupState(
     val linked: Boolean = false,
     val signedIn: Boolean = true,
     val log: List<String> = emptyList(),
+    val account: MiAccountState = MiAccountState(),
 ) {
     val keyValid: Boolean get() = XiaomiStore.parseKey(key) != null
 }
+
+/** "Get the key from my Mi account": the sign-in form, a captcha or verification on the way, and what it found. */
+data class MiAccountState(
+    val open: Boolean = false,
+    val user: String = "",
+    val password: String = "",
+    val busy: Boolean = false,
+    val captcha: ByteArray? = null,
+    val captchaWrong: Boolean = false,
+    val captchaText: String = "",
+    val verifyUrl: String? = null,
+    val verifyCookies: List<String> = emptyList(),
+    val error: String? = null,
+    val errorDetail: String? = null,
+    val found: List<MiAccount.AccountWatch>? = null,
+    /** The name of the watch whose key was filled in. */
+    val used: String? = null,
+)
 
 /** What the Xiaomi steps can do (the view model; a stub in screenshot tests). */
 interface XiaomiActions {
@@ -55,6 +75,16 @@ interface XiaomiActions {
     fun link()
     fun unlink()
     fun forget()
+
+    fun openAccount(open: Boolean) {}
+    fun setAccountUser(text: String) {}
+    fun setAccountPassword(text: String) {}
+    fun setAccountCaptcha(text: String) {}
+    fun signInToAccount() {}
+    /** The browser view reached the end of the verification: its cookies for the account site, and the end URL. */
+    fun accountVerified(cookies: String, endUrl: String?) {}
+    fun cancelAccountVerification() {}
+    fun useAccountWatch(watch: MiAccount.AccountWatch) {}
 }
 
 /** The Xiaomi HyperOS branch of Install the watch app: pair and key, connect, install FullSkat Lite, link. */
@@ -99,6 +129,75 @@ class XiaomiSetupViewModel(private val app: PhoneContainer) : ViewModel(), Xiaom
         val all = bonded.map { XiaomiWatchChoice(it.address, runCatching { it.name }.getOrNull() ?: it.address) }
         val xiaomi = all.filter { XiaomiStore.NAME_PATTERN.matches(it.name) }
         return xiaomi.ifEmpty { all }.sortedBy { it.name }
+    }
+
+    private var miAccount: MiAccount? = null
+
+    private fun account(update: (MiAccountState) -> MiAccountState) {
+        state = state.copy(account = update(state.account))
+    }
+
+    override fun openAccount(open: Boolean) = account { it.copy(open = open, error = null) }
+
+    override fun setAccountUser(text: String) = account { it.copy(user = text.take(100), error = null) }
+
+    override fun setAccountPassword(text: String) = account { it.copy(password = text.take(200), error = null) }
+
+    override fun setAccountCaptcha(text: String) = account { it.copy(captchaText = text.take(12)) }
+
+    override fun signInToAccount() {
+        val a = state.account
+        if (a.busy || a.user.isBlank() || a.password.isEmpty()) return
+        val captcha = a.captchaText.trim().takeIf { a.captcha != null && it.isNotEmpty() }
+        val client = miAccount?.takeIf { captcha != null } ?: MiAccount(bridge.store.miDeviceId).also { miAccount = it }
+        account { it.copy(busy = true, error = null, errorDetail = null, found = null, used = null) }
+        viewModelScope.launch { onSignIn(client, client.signIn(a.user, a.password, captcha)) }
+    }
+
+    override fun accountVerified(cookies: String, endUrl: String?) {
+        val client = miAccount ?: return
+        account { it.copy(verifyUrl = null, verifyCookies = emptyList(), busy = true) }
+        viewModelScope.launch { onSignIn(client, client.finishVerification(cookies, endUrl)) }
+    }
+
+    override fun cancelAccountVerification() = account { it.copy(verifyUrl = null, verifyCookies = emptyList(), busy = false) }
+
+    private suspend fun onSignIn(client: MiAccount, result: MiAccount.SignIn) {
+        when (result) {
+            MiAccount.SignIn.Done -> {
+                account { it.copy(password = "", captcha = null, captchaText = "", captchaWrong = false) }
+                findWatches(client)
+            }
+            is MiAccount.SignIn.Captcha -> account { it.copy(busy = false, captcha = result.image, captchaWrong = result.wrong, captchaText = "") }
+            is MiAccount.SignIn.Verify -> account { it.copy(verifyUrl = result.url, verifyCookies = client.browserCookies()) }
+            is MiAccount.SignIn.Failed -> account { it.copy(busy = false, error = result.code, errorDetail = result.detail) }
+        }
+    }
+
+    /** Reads the account's watches and fills in the key of the chosen one (or of the paired watch that matches). */
+    private suspend fun findWatches(client: MiAccount) {
+        val country = java.util.Locale.getDefault().country.lowercase().ifEmpty { "ru" }
+        val result = runCatching { client.watches(country) }.recoverCatching { e ->
+            if (e is MiAccount.MiAccountException && e.code.startsWith("cloud_") && country != "ru") client.watches("ru") else throw e
+        }
+        result.onFailure { e ->
+            val code = (e as? MiAccount.MiAccountException)?.code ?: "network"
+            account { it.copy(busy = false, error = code, errorDetail = e.message) }
+            return
+        }
+        val found = result.getOrThrow()
+        account { it.copy(busy = false, found = found, error = if (found.isEmpty()) "no_watches" else null) }
+        val selected = state.selected
+        val match = found.firstOrNull { selected != null && MiAccount.sameAddress(selected, it.mac) }
+            ?: found.firstOrNull { w -> state.watches.any { MiAccount.sameAddress(it.address, w.mac) } }
+            ?: found.singleOrNull()
+        if (match != null) useAccountWatch(match)
+    }
+
+    override fun useAccountWatch(watch: MiAccount.AccountWatch) {
+        state.watches.firstOrNull { MiAccount.sameAddress(it.address, watch.mac) }?.let { state = state.copy(selected = it.address) }
+        state = state.copy(key = watch.key)
+        account { it.copy(used = watch.name, open = false) }
     }
 
     override fun select(address: String) {

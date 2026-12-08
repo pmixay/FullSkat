@@ -30,6 +30,10 @@ class XiaomiStore(context: Context) {
         get() = prefs.getBoolean(HAPTICS, true)
         set(value) = prefs.edit().putBoolean(HAPTICS, value).apply()
 
+    /** The device id this install shows the Mi account site (kept, so a second sign-in is not a "new device"). */
+    val miDeviceId: String
+        get() = prefs.getString(MI_DEVICE, null) ?: MiAccount.newDeviceId().also { prefs.edit().putString(MI_DEVICE, it).apply() }
+
     /** The versionCode of the FullSkat Lite this phone last installed on the watch; 0 when unknown. */
     var liteVersion: Int
         get() = prefs.getInt(LITE_VERSION, 0)
@@ -48,6 +52,7 @@ class XiaomiStore(context: Context) {
         private const val HAPTICS = "haptics"
         private const val LITE_VERSION = "lite_version"
         private const val LITE_TRIED = "lite_tried"
+        private const val MI_DEVICE = "mi_device"
 
         /**
          * The 16-byte auth key from 32 hex characters (spaces, colons, dashes and a 0x prefix allowed), or from a

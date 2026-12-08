@@ -103,8 +103,9 @@ fun ColumnScope.XiaomiSetupContent(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
             modifier = Modifier.fillMaxWidth(),
         )
-        // Open while there is no key yet: most people have never seen it.
-        Fold(stringResource(R.string.xm_key_where), openByDefault = state.saved == null && state.key.isBlank()) {
+        MiAccountSection(state, actions)
+        Spacer(Modifier.height(6.dp))
+        Fold(stringResource(R.string.xm_key_where), openByDefault = false) {
             Text(stringResource(R.string.xm_key_where_body), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(6.dp))
             Bullet(stringResource(R.string.xm_key_from_log))

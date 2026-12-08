@@ -105,8 +105,8 @@ From the phone app: Settings → Install the watch app, then pick the watch's pl
 HyperOS**.
 
 **Xiaomi HyperOS** (Redmi Watch 6 and other Vela watches, see [`docs/XIAOMI.md`](docs/XIAOMI.md)): pair the watch with
-Mi Fitness as usual, get its auth key (32 hex characters), force-stop Mi Fitness, then in FullSkat: pick the watch,
-enter the key, Connect, Install (FullSkat Lite goes over Bluetooth), Link. The phone keeps the watch connected in the
+Mi Fitness as usual, force-stop Mi Fitness, then in FullSkat: pick the watch, get its auth key (32 hex characters)
+with "Get the key from my Mi account" (or enter it yourself), Connect, Install (FullSkat Lite goes over Bluetooth), Link. The phone keeps the watch connected in the
 background (a notification shows it) and answers for it; questions are spoken into the watch through its call
 audio, the way phone calls use the watch.
 
