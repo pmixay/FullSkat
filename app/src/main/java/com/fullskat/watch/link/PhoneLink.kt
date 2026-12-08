@@ -4,7 +4,6 @@ import android.content.Context
 import android.util.Log
 import com.fullskat.core.FullSkatCore
 import com.fullskat.core.link.WatchLink
-import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.Wearable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,51 +14,40 @@ import kotlinx.coroutines.tasks.await
 
 /** Where linking with the phone stands, for the watch's setup screen. */
 sealed interface PhoneLinkState {
-    /** Looking for the phone, or waiting for its answer. */
-    data object Asking : PhoneLinkState
+    /** Waiting for the phone: its Link a watch screen searches and offers the link. */
+    data object Waiting : PhoneLinkState
 
-    /** No phone with FullSkat can be reached (not installed, or the watch is not connected to it). */
-    data object NoPhone : PhoneLinkState
+    /** The phone offered; this watch asked and waits for its session. */
+    data object Linking : PhoneLinkState
 
     /** Linked: this watch now has its own session and talks to the server by itself. */
     data object Linked : PhoneLinkState
 
-    /** The phone said no: [code] is one of [WatchLink.Errors]. */
+    /** The phone said no ([code] is one of [WatchLink.Errors]); still waiting for its next offer. */
     data class Failed(val code: String) : PhoneLinkState
 }
 
 /**
- * The watch's half of linking (see [WatchLink]): it asks the phone over the Wear OS data layer (Bluetooth, or Wi-Fi
- * and the cloud), and the phone answers with the server and a session made for this watch. Nothing stays connected
+ * The watch's half of linking (see [WatchLink]). The watch only waits: the phone's Link a watch screen searches for
+ * it over the Wear OS data layer (Bluetooth, or Wi-Fi and the cloud) and offers the link; the watch asks back with its
+ * device id, and the phone answers with the server and a session made for this watch. Nothing stays connected
  * afterwards. Messages arrive through [WatchLinkService].
  */
 class PhoneLink(private val context: Context, private val core: FullSkatCore, private val deviceName: () -> String) {
-    private val _state = MutableStateFlow<PhoneLinkState>(PhoneLinkState.Asking)
+    private val _state = MutableStateFlow<PhoneLinkState>(PhoneLinkState.Waiting)
     val state: StateFlow<PhoneLinkState> = _state.asStateFlow()
 
     private val messages get() = Wearable.getMessageClient(context)
+    private var askedAt = 0L
 
-    /** Asks every reachable phone with FullSkat for a session; the answer comes back as a message. */
-    suspend fun ask() {
-        _state.value = PhoneLinkState.Asking
-        val phones = try {
-            Wearable.getCapabilityClient(context)
-                .getCapability(WatchLink.PHONE_CAPABILITY, CapabilityClient.FILTER_REACHABLE).await().nodes
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "No Wear OS data layer: ${e.message}")
-            emptySet()
-        }
-        var sent = 0
-        for (phone in phones) if (request(phone.id)) sent++
-        if (sent == 0) _state.value = PhoneLinkState.NoPhone
-    }
-
-    /** The phone's link screen offers a link: ask that phone. */
+    /** The phone's link screen offers a link: ask that phone (once per offer burst, see [ASK_GAP_MS]). */
     suspend fun onOffer(nodeId: String) {
-        _state.value = PhoneLinkState.Asking
-        if (!request(nodeId)) _state.value = PhoneLinkState.NoPhone
+        val now = System.currentTimeMillis()
+        // The phone repeats its offer while it searches; one request at a time, so it makes one token for us.
+        if (_state.value == PhoneLinkState.Linking && now - askedAt < ASK_GAP_MS) return
+        askedAt = now
+        _state.value = PhoneLinkState.Linking
+        if (!request(nodeId)) _state.value = PhoneLinkState.Waiting
     }
 
     /** The phone sent the server and this watch's session: take them, say thanks, then catch up with the dialogs. */
@@ -79,9 +67,9 @@ class PhoneLink(private val context: Context, private val core: FullSkatCore, pr
         _state.value = PhoneLinkState.Failed(WatchLink.error(bytes))
     }
 
-    /** Back to the start once this watch is unlinked, so the setup screen asks afresh. */
+    /** Back to waiting once this watch is unlinked. */
     fun reset() {
-        _state.value = PhoneLinkState.Asking
+        _state.value = PhoneLinkState.Waiting
     }
 
     private suspend fun request(nodeId: String): Boolean = try {
@@ -91,11 +79,14 @@ class PhoneLink(private val context: Context, private val core: FullSkatCore, pr
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Log.w(TAG, "Could not ask the phone: ${e.message}")
+        Log.w(TAG, "Could not answer the phone: ${e.message}")
         false
     }
 
     private companion object {
         const val TAG = "PhoneLink"
+
+        /** Longer than the phone needs to get a token from its server and send it. */
+        const val ASK_GAP_MS = 30_000L
     }
 }

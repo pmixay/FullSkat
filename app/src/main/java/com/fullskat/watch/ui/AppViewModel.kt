@@ -75,11 +75,6 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
     /** Where linking with the phone stands (the setup screen). */
     val link: StateFlow<PhoneLinkState> = container.phoneLink.state
 
-    /** Asks the phone for a session; again whenever the user taps retry. */
-    fun askPhone() {
-        viewModelScope.launch { container.phoneLink.ask() }
-    }
-
     /** Unlinks this watch from the account (it forgets the dialogs; they stay on the phone and the server). */
     fun unlink() {
         viewModelScope.launch {

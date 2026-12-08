@@ -37,22 +37,43 @@ class WatchLinker(private val context: Context, private val app: PhoneContainer)
 
     private val messages get() = Wearable.getMessageClient(context)
 
-    /** Watches with the FullSkat app that can be reached now (over Bluetooth, Wi-Fi or the cloud). */
-    suspend fun watches(): List<Node> = try {
-        Wearable.getCapabilityClient(context)
-            .getCapability(WatchLink.WATCH_CAPABILITY, CapabilityClient.FILTER_REACHABLE).await().nodes.toList()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        Log.w(TAG, "No Wear OS data layer: ${e.message}")
-        emptyList() // no Google Play services / Wear OS app on this phone
-    }
+    /** Who [offer] told: by the FullSkat capability, or (no capability seen) every connected node. */
+    data class Offer(val told: Int, val byCapability: Boolean, val reason: String? = null, val connected: List<String> = emptyList())
 
-    /** Tells every reachable watch it can be linked; each answers with a request. The number of watches told. */
-    suspend fun offer(): Int {
-        val nodes = watches()
-        for (node in nodes) runCatching { messages.sendMessage(node.id, WatchLink.OFFER, ByteArray(0)).await() }
-        return nodes.size
+    /**
+     * Tells the watches they can be linked; each FullSkat watch answers with a request. Watches that advertise the
+     * FullSkat capability are told first; when none does (the capability has not reached the phone yet, or the app on
+     * the watch is from another build), every connected node is told anyway: a FullSkat watch still answers, anything
+     * else ignores it. [Offer.reason] (a [WatchLink.Reach]) says why nobody could be told.
+     */
+    suspend fun offer(): Offer {
+        val connected = try {
+            Wearable.getNodeClient(context).connectedNodes.await().toList()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "No Wear OS data layer: ${e.message}")
+            return Offer(0, false, WatchLink.Reach.NO_WEAR_API) // no Play services / Wear OS app on this phone
+        }
+        val capable = try {
+            Wearable.getCapabilityClient(context)
+                .getCapability(WatchLink.WATCH_CAPABILITY, CapabilityClient.FILTER_REACHABLE).await().nodes.toList()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptyList()
+        }
+        Log.i(TAG, "Connected: ${connected.map { it.displayName }}, with FullSkat: ${capable.map { it.displayName }}")
+        val targets = capable.ifEmpty { connected }
+        if (targets.isEmpty()) return Offer(0, false, WatchLink.Reach.NOT_CONNECTED)
+        var told = 0
+        for (node in targets) {
+            runCatching { messages.sendMessage(node.id, WatchLink.OFFER, ByteArray(0)).await() }
+                .onSuccess { told++ }
+                .onFailure { Log.w(TAG, "Offer to ${node.displayName} failed: ${it.message}") }
+        }
+        val names = connected.map { it.displayName }
+        return if (told == 0) Offer(0, false, WatchLink.Reach.NOT_CONNECTED, names) else Offer(told, capable.isNotEmpty(), connected = names)
     }
 
     /** A watch asked to be linked: get a token for it from the server and send it, or say why not. */

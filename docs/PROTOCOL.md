@@ -80,8 +80,9 @@ old one stops working at once and its event stream gets `revoked`).
 and one signing key, which the data layer requires). The phone app declares the capability `fullskat_phone`,
 the watch app `fullskat_watch`. Payloads are UTF-8 JSON:
 
-1. Either side starts: the phone's Link a watch sends `/fullskat/link-offer` (empty) to every reachable
-   `fullskat_watch` node, and the watch's setup screen sends the request directly.
+1. The phone starts; the watch only waits. While Link a watch is open the phone sends `/fullskat/link-offer`
+   (empty) every 4 s to the reachable `fullskat_watch` nodes, or to every connected node when none advertises
+   the capability, and stops as soon as a watch asks. The watch asks once per offer burst (30 s).
 2. The watch sends `/fullskat/link-request` `{"device_id": "...", "device_name": "..."}` to the phone.
 3. The phone calls `POST /v1/devices` and answers `/fullskat/link`
    `{"url": "https://host:8443", "pin": "<sha-256 hex, only for a pinned server>", "token": "...",

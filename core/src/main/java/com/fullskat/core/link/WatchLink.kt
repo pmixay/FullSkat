@@ -42,6 +42,21 @@ object WatchLink {
 
         /** The server refused (rate limit, an error). */
         const val SERVER = "server"
+
+        /**
+         * Local, never sent: a connected watch was told but no FullSkat answered (not installed, an old version, or
+         * signed with another key: the data layer only joins apps with the same package and signing key).
+         */
+        const val NO_ANSWER = "no_answer"
+    }
+
+    /** Why no device could be told (local to each app, for its screen). */
+    object Reach {
+        /** This device has no Wear OS data layer (Google Play services, or the Wear OS / Galaxy Wearable app). */
+        const val NO_WEAR_API = "no_wear_api"
+
+        /** The data layer works but no watch / phone is connected right now. */
+        const val NOT_CONNECTED = "not_connected"
     }
 
     data class Request(val deviceId: String, val deviceName: String)

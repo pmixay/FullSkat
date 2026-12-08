@@ -498,7 +498,9 @@ val area = PI * r * r // 28.27
 
     @Test fun link_watch() = shot("19_link_watch") { LinkWatchContent(LinkState.Waiting("Galaxy Watch7"), {}, {}, {}) }
 
-    @Test fun link_watch_none() = shot("20_link_watch_none") { LinkWatchContent(LinkState.NoWatch, {}, {}, {}) }
+    @Test fun link_watch_searching() = shot("19b_link_watch_no_answer") { LinkWatchContent(LinkState.Searching(noAnswer = true), {}, {}, {}) }
+
+    @Test fun link_watch_none() = shot("20_link_watch_none") { LinkWatchContent(LinkState.NoWatch(), {}, {}, {}) }
 
     @Test fun link_watch_done() = shot("21_link_watch_done") { LinkWatchContent(LinkState.Linked("Galaxy Watch7"), {}, {}, {}) }
 

@@ -54,12 +54,16 @@ class SettingsViewModel(private val app: PhoneContainer) : ViewModel() {
 
 /** The link-the-watch screen: no code, the phone finds its watch over the data layer and sends it a session. */
 sealed interface LinkState {
-    data object Searching : LinkState
+    /**
+     * Searching: the phone tells every connected watch, again every few seconds, until one asks back. [noAnswer]: a
+     * watch is connected but FullSkat on it has not answered for a while (not open, not installed, another build).
+     */
+    data class Searching(val noAnswer: Boolean = false) : LinkState
 
-    /** No reachable watch has the FullSkat app (not installed, Bluetooth off, or no Wear OS app on the phone). */
-    data object NoWatch : LinkState
+    /** Nobody to tell (still searching): [reason] is one of WatchLink.Reach. */
+    data class NoWatch(val reason: String = WatchLink.Reach.NOT_CONNECTED) : LinkState
 
-    /** The watch was told; waiting for it to ask and take its session. */
+    /** A watch asked; the phone gets its token from the server and sends it. */
     data class Waiting(val watchName: String = "") : LinkState
     data class Linked(val name: String) : LinkState
 
@@ -68,7 +72,7 @@ sealed interface LinkState {
 }
 
 class LinkViewModel(private val app: PhoneContainer) : ViewModel() {
-    var state by mutableStateOf<LinkState>(LinkState.Searching)
+    var state by mutableStateOf<LinkState>(LinkState.Searching())
         private set
     private var attempt: Job? = null
 
@@ -80,31 +84,49 @@ class LinkViewModel(private val app: PhoneContainer) : ViewModel() {
                     is LinkEvent.Linked -> LinkState.Linked(e.name)
                     is LinkEvent.Failed -> LinkState.Failed(e.code, e.message)
                 }
-                if (e !is LinkEvent.Linking) attempt?.cancel()
+                // A watch asked: stop offering, so it gets exactly one token.
+                attempt?.cancel()
             }
         }
         link()
     }
 
-    /** Offers the link to every reachable watch, then waits up to a minute for one to take it. */
+    private val searching: Boolean get() = state is LinkState.Searching || state is LinkState.NoWatch
+
+    /**
+     * Searches while the screen is open: offers the link to every connected watch every few seconds until one asks
+     * back (the watch app only waits for this). A request stops the search; so do the screen closing and a failure.
+     */
     fun link() {
         attempt?.cancel()
-        state = LinkState.Searching
+        state = LinkState.Searching()
         attempt = viewModelScope.launch {
-            val told = app.watchLinker.offer()
-            if (told == 0) {
-                state = LinkState.NoWatch
-                return@launch
+            var unanswered = 0L
+            while (searching) {
+                val offer = app.watchLinker.offer()
+                if (!searching) break
+                if (offer.told == 0) {
+                    unanswered = 0
+                    state = LinkState.NoWatch(offer.reason ?: WatchLink.Reach.NOT_CONNECTED)
+                } else {
+                    state = LinkState.Searching(noAnswer = unanswered >= NO_ANSWER_MS)
+                    unanswered += OFFER_EVERY_MS
+                }
+                delay(OFFER_EVERY_MS)
             }
-            if (state == LinkState.Searching) state = LinkState.Waiting()
-            delay(60_000)
-            if (state is LinkState.Waiting) state = LinkState.Failed(WatchLink.Errors.OFFLINE)
         }
     }
 
     internal fun show(state: LinkState) {
         attempt?.cancel()
         this.state = state
+    }
+
+    private companion object {
+        const val OFFER_EVERY_MS = 4_000L
+
+        /** A FullSkat watch answers an offer within a second or two. */
+        const val NO_ANSWER_MS = 16_000L
     }
 }
 

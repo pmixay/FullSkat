@@ -184,15 +184,13 @@ class ScreenshotTest {
         "d4"
     }
 
-    @Test fun link_asking() = shot("01_link_asking") { LinkContent(PhoneLinkState.Asking, onRetry = {}) }
+    @Test fun link_waiting() = shot("01_link_waiting") { LinkContent(PhoneLinkState.Waiting) }
 
-    @Test fun link_no_phone() = shot("02_link_no_phone") { LinkContent(PhoneLinkState.NoPhone, onRetry = {}) }
+    @Test fun link_linking() = shot("02_link_linking") { LinkContent(PhoneLinkState.Linking) }
 
-    @Test fun link_signed_out() = shot("03_link_signed_out") { LinkContent(PhoneLinkState.Failed(WatchLink.Errors.SIGNED_OUT), onRetry = {}) }
+    @Test fun link_signed_out() = shot("03_link_signed_out") { LinkContent(PhoneLinkState.Failed(WatchLink.Errors.SIGNED_OUT)) }
 
-    @Test fun link_offline() = shot("03b_link_offline") { LinkContent(PhoneLinkState.Failed(WatchLink.Errors.OFFLINE), onRetry = {}) }
-
-    @Test fun link_done() = shot("04_link_done") { LinkContent(PhoneLinkState.Linked, onRetry = {}) }
+    @Test fun link_done() = shot("04_link_done") { LinkContent(PhoneLinkState.Linked) }
 
     @Test fun chat_with_photo() {
         val id = runBlocking {

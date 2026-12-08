@@ -20,7 +20,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.wear.compose.material3.CircularProgressIndicator
-import androidx.wear.compose.material3.CompactButton
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
@@ -32,38 +31,30 @@ import com.fullskat.watch.ui.theme.Tokens
 import kotlinx.coroutines.delay
 
 /**
- * The watch's only setup: it asks FullSkat on the phone (over Bluetooth, or Wi-Fi and the cloud) and the phone sends
- * the server and a session for this watch. No code to type; afterwards the watch works on its own. While no phone
- * answers it asks again every little while, and the phone's Link a watch button reaches it here too.
+ * The watch's only setup: it waits for the phone. On the phone, Settings → Link a watch searches for the watch over
+ * the Wear OS data layer (Bluetooth, or Wi-Fi and the cloud) and sends the server and a session for this watch. No
+ * code and nothing to tap here; afterwards the watch works on its own.
  */
 @Composable
 fun LinkScreen(vm: AppViewModel, onLinked: () -> Unit) {
     val state by vm.link.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { vm.askPhone() }
     LaunchedEffect(state) {
-        when (state) {
-            PhoneLinkState.Linked -> {
-                delay(900)
-                onLinked()
-            }
-            PhoneLinkState.NoPhone -> {
-                delay(15_000)
-                vm.askPhone()
-            }
-            else -> Unit
+        if (state == PhoneLinkState.Linked) {
+            delay(900)
+            onLinked()
         }
     }
-    LinkContent(state, onRetry = vm::askPhone)
+    LinkContent(state)
 }
 
 @Composable
-fun LinkContent(state: PhoneLinkState, onRetry: () -> Unit) {
+fun LinkContent(state: PhoneLinkState) {
     ScreenScaffold(timeText = {}) {
         Box(Modifier.fillMaxSize().background(Tokens.background), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 28.dp)) {
                 val linked = state == PhoneLinkState.Linked
                 when (state) {
-                    PhoneLinkState.Asking -> CircularProgressIndicator(modifier = Modifier.size(34.dp), strokeWidth = 3.dp)
+                    PhoneLinkState.Linking -> CircularProgressIndicator(modifier = Modifier.size(34.dp), strokeWidth = 3.dp)
                     else -> Icon(
                         painterResource(if (linked) R.drawable.ic_check else R.drawable.ic_phone),
                         contentDescription = null,
@@ -73,7 +64,13 @@ fun LinkContent(state: PhoneLinkState, onRetry: () -> Unit) {
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    stringResource(if (linked) R.string.link_done else R.string.link_title),
+                    stringResource(
+                        when (state) {
+                            PhoneLinkState.Linked -> R.string.link_done
+                            PhoneLinkState.Linking -> R.string.link_linking
+                            else -> R.string.link_title
+                        },
+                    ),
                     color = if (linked) Tokens.accent else Tokens.userText,
                     fontSize = 14.sp,
                     textAlign = TextAlign.Center,
@@ -82,12 +79,12 @@ fun LinkContent(state: PhoneLinkState, onRetry: () -> Unit) {
                     Spacer(Modifier.height(4.dp))
                     Text(
                         when (state) {
-                            PhoneLinkState.NoPhone -> stringResource(R.string.link_no_phone)
                             is PhoneLinkState.Failed -> when (state.code) {
                                 WatchLink.Errors.SIGNED_OUT -> stringResource(R.string.link_phone_signed_out)
                                 WatchLink.Errors.OFFLINE -> stringResource(R.string.link_phone_offline)
                                 else -> stringResource(R.string.link_phone_error)
                             }
+                            PhoneLinkState.Linking -> ""
                             else -> stringResource(R.string.link_hint)
                         },
                         color = Tokens.label,
@@ -95,10 +92,6 @@ fun LinkContent(state: PhoneLinkState, onRetry: () -> Unit) {
                         lineHeight = 14.sp,
                         textAlign = TextAlign.Center,
                     )
-                }
-                if (state == PhoneLinkState.NoPhone || state is PhoneLinkState.Failed) {
-                    Spacer(Modifier.height(6.dp))
-                    CompactButton(onClick = onRetry, label = { Text(stringResource(R.string.link_retry)) })
                 }
             }
         }

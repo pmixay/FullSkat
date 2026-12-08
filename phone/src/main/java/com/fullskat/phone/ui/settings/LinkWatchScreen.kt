@@ -76,10 +76,13 @@ fun LinkWatchContent(state: LinkState, onAgain: () -> Unit, onBack: () -> Unit, 
             }
             Spacer(Modifier.height(24.dp))
             val (title, body) = when (state) {
-                LinkState.Searching -> stringResource(R.string.link_searching) to stringResource(R.string.link_searching_body)
+                is LinkState.Searching -> stringResource(R.string.link_searching) to
+                    stringResource(if (state.noAnswer) R.string.link_no_answer else R.string.link_searching_body)
                 is LinkState.Waiting -> stringResource(R.string.link_waiting, state.watchName.ifBlank { stringResource(R.string.link_your_watch) }) to
                     stringResource(R.string.link_waiting_body)
-                LinkState.NoWatch -> stringResource(R.string.link_no_watch) to stringResource(R.string.link_no_watch_body)
+                is LinkState.NoWatch -> stringResource(R.string.link_no_watch) to stringResource(
+                    if (state.reason == WatchLink.Reach.NO_WEAR_API) R.string.link_no_wear_api else R.string.link_no_watch_body,
+                )
                 is LinkState.Linked -> stringResource(R.string.link_done_title) to stringResource(R.string.link_done_body)
                 is LinkState.Failed -> stringResource(R.string.link_failed_title) to when (state.code) {
                     WatchLink.Errors.SIGNED_OUT -> stringResource(R.string.err_signed_out)
@@ -92,7 +95,14 @@ fun LinkWatchContent(state: LinkState, onAgain: () -> Unit, onBack: () -> Unit, 
             Text(body, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             Spacer(Modifier.height(28.dp))
             when (state) {
-                LinkState.Searching, is LinkState.Waiting -> CircularProgressIndicator(color = Ember.accent)
+                is LinkState.Waiting -> CircularProgressIndicator(color = Ember.accent)
+                is LinkState.Searching -> {
+                    CircularProgressIndicator(color = Ember.accent)
+                    if (state.noAnswer) {
+                        Spacer(Modifier.height(28.dp))
+                        OutlinedButton(onClick = onInstallWatch, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text(stringResource(R.string.iw_title)) }
+                    }
+                }
                 is LinkState.Linked -> {
                     Row(
                         Modifier.background(Ember.surface, RoundedCornerShape(16.dp)).padding(horizontal = 16.dp, vertical = 12.dp),
@@ -105,12 +115,15 @@ fun LinkWatchContent(state: LinkState, onAgain: () -> Unit, onBack: () -> Unit, 
                     Spacer(Modifier.height(28.dp))
                     Button(onClick = onBack, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text(stringResource(R.string.done)) }
                 }
-                LinkState.NoWatch -> {
-                    Button(onClick = onAgain, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text(stringResource(R.string.link_try_again)) }
-                    Spacer(Modifier.height(8.dp))
+                is LinkState.NoWatch -> {
+                    // Still searching: the watch is found as soon as it connects.
+                    CircularProgressIndicator(color = Ember.label)
+                    Spacer(Modifier.height(28.dp))
                     OutlinedButton(onClick = onInstallWatch, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text(stringResource(R.string.iw_title)) }
                 }
-                is LinkState.Failed -> Button(onClick = onAgain, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text(stringResource(R.string.link_try_again)) }
+                is LinkState.Failed -> {
+                    Button(onClick = onAgain, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text(stringResource(R.string.link_try_again)) }
+                }
             }
             Spacer(Modifier.height(28.dp))
             Text(stringResource(R.string.link_how), style = MaterialTheme.typography.bodySmall, color = Ember.label, textAlign = TextAlign.Center)

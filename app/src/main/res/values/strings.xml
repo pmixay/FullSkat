@@ -74,12 +74,11 @@
     <string name="phone_not_connected">Phone not connected</string>
     <string name="link_failed">Couldn\'t open link</string>
     <string name="link_title">Link with your phone</string>
-    <string name="link_hint">Open FullSkat on your phone. It links this watch by itself.</string>
-    <string name="link_no_phone">No phone with FullSkat nearby. Install it and keep the watch connected.</string>
-    <string name="link_phone_signed_out">Sign up in FullSkat on the phone first.</string>
-    <string name="link_phone_offline">The phone can\'t reach the server.</string>
-    <string name="link_phone_error">The server refused. Try again.</string>
-    <string name="link_retry">Try again</string>
+    <string name="link_hint">On the phone: FullSkat → Settings → Link a watch. This watch waits.</string>
+    <string name="link_linking">Linking…</string>
+    <string name="link_phone_signed_out">Sign up in FullSkat on the phone, then link again there.</string>
+    <string name="link_phone_offline">The phone can\'t reach the server. Link again from the phone.</string>
+    <string name="link_phone_error">The server refused. Link again from the phone.</string>
     <string name="link_done">Linked</string>
     <string name="settings_unlink">Unlink this watch</string>
     <string name="settings_unlink_q">Unlink this watch? Dialogs stay on your phone and the server.</string>
