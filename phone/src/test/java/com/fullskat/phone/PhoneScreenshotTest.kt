@@ -1,5 +1,6 @@
 package com.fullskat.phone
 
+import com.fullskat.phone.xiaomi.MiFitnessLog
 import com.fullskat.phone.xiaomi.MiAccount
 import com.fullskat.phone.ui.settings.MiAccountState
 import android.graphics.Bitmap
@@ -696,6 +697,31 @@ val area = PI * r * r // 28.27
     @Test fun xiaomi_key_help() = xiaomi(
         "56_xiaomi_key_help",
         XiaomiSetupState(watches = listOf(redmi), selected = redmi.address),
+    )
+
+    @Test fun xiaomi_log_pair() = xiaomi(
+        "59_xiaomi_log_pair",
+        XiaomiSetupState(
+            watches = listOf(redmi), selected = redmi.address, miLogOpen = true,
+            miLog = MiFitnessLog.State(MiFitnessLog.Phase.NEEDS_PAIRING, debugging = true),
+        ),
+    )
+
+    @Test fun xiaomi_log_found() = xiaomi(
+        "60_xiaomi_log_found",
+        XiaomiSetupState(
+            watches = listOf(redmi), selected = redmi.address, key = "7f3a9c210b8e44d1a6c23e905b7d18f4", keyFromLog = true,
+            miLog = MiFitnessLog.State(MiFitnessLog.Phase.DONE, keys = listOf(MiFitnessLog.LogKey("7f3a9c210b8e44d1a6c23e905b7d18f4", redmi.address))),
+        ),
+    )
+
+    @Config(qualifiers = "+ru")
+    @Test fun xiaomi_log_denied_ru() = xiaomi(
+        "61_xiaomi_log_denied_ru",
+        XiaomiSetupState(
+            watches = listOf(redmi), selected = redmi.address, miLogOpen = true,
+            miLog = MiFitnessLog.State(MiFitnessLog.Phase.FAILED, debugging = true, error = "denied"),
+        ),
     )
 
     @Test fun xiaomi_account_captcha() = xiaomi(

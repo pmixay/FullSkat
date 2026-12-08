@@ -25,13 +25,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -61,18 +57,11 @@ internal fun ColumnScope.MiAccountSection(state: XiaomiSetupState, actions: Xiao
     val a = state.account
     a.used?.let { name ->
         Spacer(Modifier.height(4.dp))
-        Row(
-            Modifier.fillMaxWidth().background(Ember.surfaceHigh, RoundedCornerShape(12.dp)).padding(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Ember.accent, modifier = Modifier.size(20.dp))
-            Text(stringResource(R.string.xm_account_found, name), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        Done(stringResource(R.string.xm_account_found, name))
     }
     if (!a.open) {
-        Spacer(Modifier.height(6.dp))
-        OutlinedButton(onClick = { actions.openAccount(true) }, modifier = Modifier.fillMaxWidth()) {
+        // The fallback when the log cannot be read (or the user prefers signing in).
+        TextButton(onClick = { actions.openAccount(true) }, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(if (a.used != null) R.string.xm_account_again else R.string.xm_account_open))
         }
         return

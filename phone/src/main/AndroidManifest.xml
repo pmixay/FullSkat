@@ -105,6 +105,9 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice|microphone" />
 
+        <!-- The pairing code for this phone's own wireless debugging, typed into a notification. -->
+        <receiver android:name=".xiaomi.MiPairingReceiver" android:exported="false" />
+
         <!-- Told by the system when the associated Xiaomi watch comes near. -->
         <service
             android:name=".xiaomi.LiteCompanionService"

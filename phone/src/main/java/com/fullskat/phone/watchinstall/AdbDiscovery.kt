@@ -18,9 +18,10 @@ import java.net.NetworkInterface
 /**
  * Finds watches with wireless debugging on the Wi-Fi through mDNS: the pairing service (advertised while "Pair new
  * device" is open on the watch) and the connect service (while wireless debugging is on; its port changes each time it
- * is switched on). Services of this phone itself are skipped. Callbacks are handled on the main thread.
+ * is switched on). Services of this phone itself are skipped, or, with [local], are the only ones kept (reached at
+ * 127.0.0.1: the phone's own wireless debugging). Callbacks are handled on the main thread.
  */
-class AdbDiscovery(context: Context) {
+class AdbDiscovery(context: Context, private val local: Boolean = false) {
     private val nsd: NsdManager? = context.getSystemService(NsdManager::class.java)
     private val main = Handler(Looper.getMainLooper())
     private val _pairing = MutableStateFlow<List<WatchService>>(emptyList())
@@ -103,8 +104,9 @@ class AdbDiscovery(context: Context) {
                     resolving = false
                     if (started == generation) {
                         val host = hostOf(serviceInfo)
-                        if (host != null && serviceInfo.port > 0 && !isLocal(host)) {
-                            val service = WatchService(serviceInfo.serviceName, host.hostAddress.orEmpty(), serviceInfo.port)
+                        if (host != null && serviceInfo.port > 0 && isLocal(host) == local) {
+                            val address = if (local) "127.0.0.1" else host.hostAddress.orEmpty()
+                            val service = WatchService(serviceInfo.serviceName, address, serviceInfo.port)
                             into.update { list -> list.filterNot { it.name == service.name } + service }
                         }
                     }

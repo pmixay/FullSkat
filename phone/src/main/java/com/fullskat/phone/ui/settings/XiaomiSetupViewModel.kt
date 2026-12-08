@@ -23,6 +23,8 @@ import com.fullskat.phone.xiaomi.LiteBridgeService
 import com.fullskat.phone.xiaomi.XiaomiBridge
 import com.fullskat.phone.xiaomi.XiaomiException
 import com.fullskat.phone.xiaomi.MiAccount
+import com.fullskat.phone.xiaomi.MiFitnessLog
+import com.fullskat.phone.xiaomi.MiPairingNotification
 import com.fullskat.phone.xiaomi.XiaomiStore
 import kotlinx.coroutines.launch
 
@@ -43,6 +45,11 @@ data class XiaomiSetupState(
     val signedIn: Boolean = true,
     val log: List<String> = emptyList(),
     val account: MiAccountState = MiAccountState(),
+    /** Reading the key from Mi Fitness's log: whether that panel is open, and the reader's progress. */
+    val miLogOpen: Boolean = false,
+    val miLog: MiFitnessLog.State = MiFitnessLog.State(),
+    /** The key in the field came from Mi Fitness's log. */
+    val keyFromLog: Boolean = false,
 ) {
     val keyValid: Boolean get() = XiaomiStore.parseKey(key) != null
 }
@@ -76,6 +83,9 @@ interface XiaomiActions {
     fun unlink()
     fun forget()
 
+    fun openMiLog(open: Boolean) {}
+    fun readMiLog() {}
+    fun useLogKey(key: MiFitnessLog.LogKey) {}
     fun openAccount(open: Boolean) {}
     fun setAccountUser(text: String) {}
     fun setAccountPassword(text: String) {}
@@ -106,6 +116,28 @@ class XiaomiSetupViewModel(private val app: PhoneContainer) : ViewModel(), Xiaom
         refresh()
         viewModelScope.launch { bridge.status.collect { state = state.copy(bridge = it) } }
         viewModelScope.launch { bridge.log.collect { state = state.copy(log = it) } }
+        viewModelScope.launch {
+            var last: MiFitnessLog.Phase? = null
+            app.miLog.state.collect { s ->
+                state = state.copy(miLog = s)
+                if (s.phase != last) {
+                    last = s.phase
+                    when (s.phase) {
+                        MiFitnessLog.Phase.NEEDS_PAIRING -> MiPairingNotification.show(context)
+                        MiFitnessLog.Phase.DONE -> {
+                            MiPairingNotification.cancel(context)
+                            val selected = state.selected
+                            val match = s.keys.firstOrNull { k -> selected != null && k.mac != null && MiAccount.sameAddress(selected, k.mac) }
+                                ?: s.keys.firstOrNull { k -> k.mac != null && state.watches.any { MiAccount.sameAddress(it.address, k.mac) } }
+                                ?: s.keys.takeIf { it.size == 1 || it.none { k -> k.mac != null } }?.firstOrNull()
+                            if (match != null) useLogKey(match)
+                        }
+                        MiFitnessLog.Phase.FAILED, MiFitnessLog.Phase.IDLE -> MiPairingNotification.cancel(context)
+                        else -> Unit
+                    }
+                }
+            }
+        }
         viewModelScope.launch { app.core.session.state.collect { state = state.copy(signedIn = it.signedIn) } }
         if (saved != null && !bridge.running && state.missingPermissions.isEmpty()) LiteBridgeService.start(context)
     }
@@ -115,6 +147,8 @@ class XiaomiSetupViewModel(private val app: PhoneContainer) : ViewModel(), Xiaom
         add(Manifest.permission.BLUETOOTH_CONNECT)
         add(Manifest.permission.RECORD_AUDIO)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
+        // Finding this phone's own wireless debugging (for the key from Mi Fitness's log) is a local-network lookup.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) add(Manifest.permission.ACCESS_LOCAL_NETWORK)
     }.filter { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }
 
     fun refresh() {
@@ -129,6 +163,23 @@ class XiaomiSetupViewModel(private val app: PhoneContainer) : ViewModel(), Xiaom
         val all = bonded.map { XiaomiWatchChoice(it.address, runCatching { it.name }.getOrNull() ?: it.address) }
         val xiaomi = all.filter { XiaomiStore.NAME_PATTERN.matches(it.name) }
         return xiaomi.ifEmpty { all }.sortedBy { it.name }
+    }
+
+    override fun openMiLog(open: Boolean) {
+        state = state.copy(miLogOpen = open)
+        if (open) app.miLog.start() else app.miLog.stop()
+    }
+
+    override fun readMiLog() = app.miLog.start()
+
+    override fun useLogKey(key: MiFitnessLog.LogKey) {
+        key.mac?.let { mac -> state.watches.firstOrNull { MiAccount.sameAddress(it.address, mac) } }?.let { state = state.copy(selected = it.address) }
+        state = state.copy(key = key.key, keyFromLog = true, miLogOpen = false, account = state.account.copy(used = null))
+    }
+
+    override fun onCleared() {
+        app.miLog.stop()
+        MiPairingNotification.cancel(context)
     }
 
     private var miAccount: MiAccount? = null
@@ -196,7 +247,7 @@ class XiaomiSetupViewModel(private val app: PhoneContainer) : ViewModel(), Xiaom
 
     override fun useAccountWatch(watch: MiAccount.AccountWatch) {
         state.watches.firstOrNull { MiAccount.sameAddress(it.address, watch.mac) }?.let { state = state.copy(selected = it.address) }
-        state = state.copy(key = watch.key)
+        state = state.copy(key = watch.key, keyFromLog = false)
         account { it.copy(used = watch.name, open = false) }
     }
 
@@ -205,7 +256,7 @@ class XiaomiSetupViewModel(private val app: PhoneContainer) : ViewModel(), Xiaom
     }
 
     override fun setKey(text: String) {
-        state = state.copy(key = text.take(80))
+        state = state.copy(key = text.take(80), keyFromLog = false)
     }
 
     /** Saves the watch and key and starts the link (the service keeps it in the background). */

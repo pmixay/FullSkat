@@ -103,6 +103,7 @@ fun ColumnScope.XiaomiSetupContent(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
             modifier = Modifier.fillMaxWidth(),
         )
+        MiLogSection(state, actions)
         MiAccountSection(state, actions)
         Spacer(Modifier.height(6.dp))
         Fold(stringResource(R.string.xm_key_where), openByDefault = false) {

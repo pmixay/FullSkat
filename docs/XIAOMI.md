@@ -42,8 +42,30 @@ phone's account. Only short plain texts travel to the watch.
 Mi Fitness (package `com.xiaomi.wearable`; Mi Health: `com.mi.health`) makes the key when it pairs the watch and keeps a
 copy. The watch keeps it until it is paired again.
 
-**In FullSkat:** "Get the key from my Mi account" in step 1 signs in to the account Mi Fitness uses and fills in the
-key of the chosen watch (matched by its Bluetooth address) (`MiAccount`, `MiCloudCrypto`):
+**In FullSkat, from Mi Fitness's log (the main way):** "Read the key from Mi Fitness" in step 1 (`MiFitnessLog`).
+Mi Fitness (3.4x–3.5x, 2025–2026) writes the bound watch's key in plain text to
+`Android/data/com.xiaomi.wearable/files/log/XiaomiFit.main.log` whenever it syncs the watch, not only at pairing:
+a `getCurrentDeviceModelFromNative` JSON line with `"encryptKey"` (and `"token"`, the same value). Other apps cannot
+open `Android/data` since Android 11, but the phone's shell user can. So FullSkat connects to the phone's own
+**wireless debugging** with the ADB client that also installs the Wear OS app:
+
+1. The user opens Mi Fitness once so it syncs, and turns on Developer options → Wireless debugging (on Xiaomi phones
+   also "USB debugging (Security settings)").
+2. FullSkat finds the phone's own `_adb-tls-connect._tcp` service by mDNS and connects to it at 127.0.0.1. The first
+   time, it is not paired: FullSkat posts a notification with a reply field. The user opens "Pair device with pairing
+   code" and types the code into that notification, because leaving the pairing dialog would cancel it. FullSkat
+   pairs with the `_adb-tls-pairing._tcp` service and connects. The pairing is kept for later.
+3. It greps the newest 40 key lines of every `*.log*` file under `Android/data/{com.xiaomi.wearable,com.mi.health}/
+   files/log`. If there is none, for example on Android 16 builds that refuse the shell these files, it greps
+   `logcat -d`, where Mi Fitness also prints the key while it syncs. Keys named `encryptKey`/`authKey` come before
+   `token`, newest first, each with the Bluetooth address on its line. The one matching the chosen watch fills the
+   field, or the user picks one.
+
+Nothing leaves the phone. The user can turn wireless debugging off again afterwards.
+
+**In FullSkat, from the Mi account (fallback):** "Or sign in to your Mi account instead" signs in to the account Mi
+Fitness uses and fills in the key of the chosen watch (matched by its Bluetooth address) (`MiAccount`,
+`MiCloudCrypto`):
 
 - `account.xiaomi.com`: `pass/serviceLogin` (sid `miothealth`, JSON), then `pass/serviceLoginAuth2` with the upper-case
   MD5 of the password, then the returned `location` with `clientSign` = Base64(SHA-1(`nonce=<nonce>&<ssecurity>`)),

@@ -32,6 +32,8 @@ class PhoneContainer(context: Context) {
     val watchLinker = WatchLinker(appContext, this)
     /** FullSkat Lite on a Xiaomi watch: the Bluetooth link, installs and the bridge to this account. */
     val xiaomi by lazy { com.fullskat.phone.xiaomi.XiaomiBridge(this) }
+    /** Reads a Xiaomi watch's auth key from Mi Fitness's logs over this phone's own wireless debugging. */
+    val miLog by lazy { com.fullskat.phone.xiaomi.MiFitnessLog(appContext, deviceName, core.scope) }
 
     private val _signedOut = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
