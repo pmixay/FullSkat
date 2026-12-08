@@ -165,7 +165,7 @@ The Redmi Watch 6 answers calls itself. To the phone it is a Bluetooth hands-fre
 and the call recorder use its microphone. FullSkat does the same (`HeadsetMic`):
 
 1. On `listen`, the phone routes call audio to the watch: `AudioManager.setCommunicationDevice(<the watch's SCO
-   device>)` on Android 12+, or `startBluetoothSco()` before that. It waits until the route is up.
+   device>)`, and waits until the route is up.
 2. On Android 13+ the phone records the watch microphone itself (`AudioRecord`, VOICE_COMMUNICATION, 16 kHz). It sends
    the voice level to the watch and hands the sound to Android's recogniser (`RecognizerIntent.EXTRA_AUDIO_SOURCE`).
    Before Android 13 the recogniser records and follows the call-audio route.

@@ -110,9 +110,9 @@ class XiaomiSetupViewModel(private val app: PhoneContainer) : ViewModel(), Xiaom
         if (saved != null && !bridge.running && state.missingPermissions.isEmpty()) LiteBridgeService.start(context)
     }
 
-    /** Permissions still needed: Bluetooth (Android 12+), the microphone, notifications (Android 13+). */
+    /** Permissions still needed: Bluetooth, the microphone, notifications (Android 13+). */
     private fun missing(): List<String> = buildList {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(Manifest.permission.BLUETOOTH_CONNECT)
+        add(Manifest.permission.BLUETOOTH_CONNECT)
         add(Manifest.permission.RECORD_AUDIO)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
     }.filter { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }
@@ -299,7 +299,6 @@ class XiaomiSetupViewModel(private val app: PhoneContainer) : ViewModel(), Xiaom
     }
 
     private fun observe(address: String) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
         val cdm = context.getSystemService(CompanionDeviceManager::class.java) ?: return
         @Suppress("DEPRECATION")
         runCatching { cdm.startObservingDevicePresence(address) }.onFailure { bridge.log("presence: $it") }

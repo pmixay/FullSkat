@@ -15,7 +15,7 @@ import java.util.Locale
 enum class VoiceError { NOTHING_HEARD, NO_PERMISSION, NETWORK, BUSY, UNAVAILABLE, OTHER }
 
 /**
- * Dictation with Android's own recogniser: the on-device one when the phone has it (API 31+), else the default
+ * Dictation with Android's own recogniser: the on-device one when the phone has it, else the default
  * service. Partial results arrive while the user speaks; [Listener.onFinal] ends a session. No audio reaches the
  * FullSkat server. Main thread only.
  */
@@ -37,7 +37,7 @@ class VoiceInput(private val context: Context, private val listener: Listener) {
     val listening: Boolean get() = recognizer != null
 
     private fun onDeviceAvailable(): Boolean =
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(context) }.getOrDefault(false)
+        runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(context) }.getOrDefault(false)
 
     /** [audio]: 16 kHz mono 16-bit PCM to recognise instead of the microphone (API 33+, FullSkat Lite's headset). */
     fun start(locale: Locale = Locale.getDefault(), audio: ParcelFileDescriptor? = null) {
@@ -55,7 +55,7 @@ class VoiceInput(private val context: Context, private val listener: Listener) {
     private fun begin(onDevice: Boolean, locale: Locale) {
         heard = false
         lastPartial = ""
-        val r = if (onDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+        val r = if (onDevice) SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
         else SpeechRecognizer.createSpeechRecognizer(context)
         recognizer = r
         r.setRecognitionListener(object : RecognitionListener {
@@ -134,7 +134,7 @@ class VoiceInput(private val context: Context, private val listener: Listener) {
     }
 
     private companion object {
-        /** ERROR_LANGUAGE_NOT_SUPPORTED, ERROR_LANGUAGE_UNAVAILABLE (API 31). */
+        /** ERROR_LANGUAGE_NOT_SUPPORTED, ERROR_LANGUAGE_UNAVAILABLE. */
         val LANGUAGE_ERRORS = setOf(12, 13)
     }
 }

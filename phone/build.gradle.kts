@@ -89,7 +89,7 @@ android {
 
     defaultConfig {
         applicationId = "com.fullskat.phone"
-        minSdk = 29
+        minSdk = 31
         targetSdk = 37
         versionCode = (System.getenv("FULLSKAT_VERSION_CODE") ?: "1").toInt()
         versionName = System.getenv("FULLSKAT_VERSION_NAME") ?: "1.0.0"

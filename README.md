@@ -10,7 +10,7 @@ own account.
 * **Phone app** (`phone/`): Kotlin, Jetpack Compose Material 3. Choosing or installing the server, sign-up,
   dialogs, chat with images from the gallery or the camera, voice input, figures, model settings, linking a watch,
   devices, and for the server's owner its Codex LB accounts and AI gateway. Its release build carries the watch
-  app's APK and installs it on the watch over wireless debugging.
+  app's APK and installs it on the watch over wireless debugging. Android 12 or newer (`minSdk 31`).
 * **Watch app** (`app/`): Kotlin, Jetpack Compose for Wear OS (Material 3). Target device: Galaxy Watch7
   (SM-L305F), Wear OS 6/7, `compileSdk 37`, `targetSdk 37`, `minSdk 33`.
 * **FullSkat Lite** (`vela/`): the watch app for Xiaomi Vela (HyperOS) watches, a quick app (`.rpk`, Xiaomi's

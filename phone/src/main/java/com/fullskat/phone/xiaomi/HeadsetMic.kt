@@ -82,28 +82,18 @@ class HeadsetMic(private val context: Context) {
 
     private class Route(val device: AudioDeviceInfo?)
 
-    @Suppress("DEPRECATION")
     private fun route(address: String?): Route? {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val scos = audio.availableCommunicationDevices.filter { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
-            val d = scos.firstOrNull { address != null && it.address.equals(address, ignoreCase = true) }
-                ?: scos.firstOrNull { it.productName?.toString()?.contains("watch", ignoreCase = true) == true }
-                ?: scos.singleOrNull()
-                ?: return null
-            return if (audio.setCommunicationDevice(d)) Route(d) else null
-        }
-        if (!audio.isBluetoothScoAvailableOffCall) return null
-        audio.mode = AudioManager.MODE_IN_COMMUNICATION
-        audio.startBluetoothSco()
-        audio.isBluetoothScoOn = true
-        return Route(null)
+        val scos = audio.availableCommunicationDevices.filter { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
+        val d = scos.firstOrNull { address != null && it.address.equals(address, ignoreCase = true) }
+            ?: scos.firstOrNull { it.productName?.toString()?.contains("watch", ignoreCase = true) == true }
+            ?: scos.singleOrNull()
+            ?: return null
+        return if (audio.setCommunicationDevice(d)) Route(d) else null
     }
 
-    @Suppress("DEPRECATION")
     private suspend fun awaitRoute(route: Route): Boolean {
         repeat(40) {
-            val up = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) audio.communicationDevice?.id == route.device?.id else audio.isBluetoothScoOn
-            if (up) {
+            if (audio.communicationDevice?.id == route.device?.id) {
                 delay(300) // the SCO link carries sound a moment after it is reported
                 return true
             }
@@ -112,15 +102,8 @@ class HeadsetMic(private val context: Context) {
         return false
     }
 
-    @Suppress("DEPRECATION")
     private fun unroute() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            audio.clearCommunicationDevice()
-        } else {
-            audio.isBluetoothScoOn = false
-            audio.stopBluetoothSco()
-            audio.mode = AudioManager.MODE_NORMAL
-        }
+        audio.clearCommunicationDevice()
     }
 
     // --- Own recording (Android 13+) ---
