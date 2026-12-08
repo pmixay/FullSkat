@@ -37,15 +37,24 @@ function conn() {
 }
 
 function flush() {
-  while (queue.length) {
-    const data = queue.shift()
-    conn().send({
-      data: { m: data },
-      fail: () => {
-        opened = false
-      },
-    })
-  }
+  const pending = queue.splice(0, queue.length)
+  pending.forEach(attempt)
+}
+
+// Sends at once, whatever the reported state (the phone may take messages before it "opens" the channel);
+// a refused message waits in a short queue for the next open.
+function attempt(data) {
+  conn().send({
+    data: { m: data },
+    success: () => {
+      opened = true
+    },
+    fail: () => {
+      opened = false
+      if (queue.length >= 4) queue.shift()
+      queue.push(data)
+    },
+  })
 }
 
 /** The page on screen takes the phone's messages (one page at a time keeps memory flat). */
@@ -54,25 +63,9 @@ export function listen(fn) {
   conn()
 }
 
-/** Sends one message; queued (at most a few) while the phone is not connected. */
+/** Sends one message; refused ones (at most a few) are sent again when the phone connects. */
 export function send(message) {
-  const data = JSON.stringify(message)
-  conn()
-  if (!opened) {
-    if (queue.length >= 4) queue.shift()
-    queue.push(data)
-    conn().getReadyState({
-      success: (r) => {
-        if (r.status === 1) {
-          opened = true
-          flush()
-        }
-      },
-    })
-    return
-  }
-  queue.push(data)
-  flush()
+  attempt(JSON.stringify(message))
 }
 
 /** Whether the phone app answers: 0 ok, 1001 not installed, 204 timeout (see Vela interconnect.diagnosis). */

@@ -170,8 +170,8 @@ class XiaomiBridge(private val container: PhoneContainer) {
                     launch {
                         val app = runCatching { ch.find() }.getOrNull()
                         _status.update { it.copy(appInstalled = app != null) }
+                        // Nothing is sent to it unasked: opening its channel could bring the app up on the watch.
                         log(if (app != null) "FullSkat Lite is installed" else "FullSkat Lite is not installed")
-                        if (app != null) runCatching { session.sendState() }
                     }
                     launch {
                         // The battery now and then: a cheap request that also keeps an idle link in use.
