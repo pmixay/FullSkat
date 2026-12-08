@@ -74,5 +74,15 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <!-- Linking a watch over the Wear OS data layer: the watch app asks, the phone answers with its session. -->
+        <service
+            android:name=".wear.PhoneWearService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/fullskat/" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

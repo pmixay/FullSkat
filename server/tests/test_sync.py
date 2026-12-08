@@ -3,7 +3,7 @@
 from fastapi import FastAPI
 from httpx import AsyncClient
 
-from helpers import FakeClock, bearer, chat_body, register, token_for
+from helpers import FakeClock, add_watch, bearer, chat_body, register, token_for
 
 NO_PREFS = {"model": None, "effort": None, "web_search": None, "figures": None}
 
@@ -194,9 +194,7 @@ async def test_sync_from_zero_includes_tombstones(client: AsyncClient) -> None:
 
 async def test_another_device_of_the_user_sees_the_same_data(client: AsyncClient) -> None:
     phone = await register(client)
-    link = (await client.post("/v1/link/start", json={"device_id": "watch-1", "device_kind": "watch"})).json()
-    await client.post("/v1/link/claim", json={"code": link["code"]}, headers=bearer(phone["token"]))
-    watch = (await client.get("/v1/link/status", params={"link_id": link["link_id"]})).json()["token"]
+    watch = (await add_watch(client, phone["token"]))["token"]
     await client.post("/v1/chat", json=chat_body("from the watch"), headers=bearer(watch))
     synced = await sync(client, phone["token"])
     assert [m["content"] for m in synced["messages"]] == ["from the watch", "Hello world"]

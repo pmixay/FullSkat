@@ -97,13 +97,13 @@ class WatchInstallTest {
         Activity Resolver Table:
           Non-Data Actions:
               android.intent.action.MAIN:
-                8f3c2a1 com.fullskat.watch/.MainActivity filter 4c1d2e0
+                8f3c2a1 com.fullskat.phone/com.fullskat.watch.MainActivity filter 4c1d2e0
 
         Packages:
-          Package [com.fullskat.watch] (8f3c2a1):
+          Package [com.fullskat.phone] (8f3c2a1):
             appId=10234
-            pkg=Package{5b7e9c3 com.fullskat.watch}
-            codePath=/data/app/~~abc==/com.fullskat.watch-xyz==
+            pkg=Package{5b7e9c3 com.fullskat.phone}
+            codePath=/data/app/~~abc==/com.fullskat.phone-xyz==
             versionCode=42 minSdk=33 targetSdk=37
             minExtensionVersions=[]
             versionName=1.0.42
@@ -118,11 +118,11 @@ class WatchInstallTest {
 
     @Test fun installedVersionFromDumpsys() {
         assertEquals(AppVersion("1.0.42", 42), parseInstalledVersion(dumpsys))
-        assertNull(parseInstalledVersion("Unable to find package: com.fullskat.watch\n"))
+        assertNull(parseInstalledVersion("Unable to find package: com.fullskat.phone\n"))
         assertNull(parseInstalledVersion(""))
         // Another package's section does not count.
-        assertNull(parseInstalledVersion("Packages:\n  Package [com.fullskat.watch.debug] (1):\n    versionCode=7 minSdk=33\n    versionName=1.0.0-debug\n"))
-        assertEquals(AppVersion("1.0.0-debug", 7), parseInstalledVersion("Packages:\n  Package [com.fullskat.watch.debug] (1):\n    versionCode=7 minSdk=33\n    versionName=1.0.0-debug\n", "com.fullskat.watch.debug"))
+        assertNull(parseInstalledVersion("Packages:\n  Package [com.fullskat.phone.debug] (1):\n    versionCode=7 minSdk=33\n    versionName=1.0.0-debug\n"))
+        assertEquals(AppVersion("1.0.0-debug", 7), parseInstalledVersion("Packages:\n  Package [com.fullskat.phone.debug] (1):\n    versionCode=7 minSdk=33\n    versionName=1.0.0-debug\n", "com.fullskat.phone.debug"))
     }
 
     @Test fun getpropAndWatchInfo() {
@@ -164,8 +164,8 @@ class WatchInstallTest {
 
     @Test fun launcherActivity() {
         assertEquals(
-            "com.fullskat.watch/.MainActivity",
-            parseResolvedActivity("priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=false\ncom.fullskat.watch/.MainActivity\n"),
+            "com.fullskat.phone/com.fullskat.watch.MainActivity",
+            parseResolvedActivity("priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=false\ncom.fullskat.phone/com.fullskat.watch.MainActivity\n"),
         )
         assertNull(parseResolvedActivity("No activity found\n"))
         assertNull(parseResolvedActivity(""))

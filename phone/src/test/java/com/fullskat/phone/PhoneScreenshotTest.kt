@@ -55,7 +55,20 @@ import com.fullskat.phone.ui.dialogs.DialogsViewModel
 import com.fullskat.phone.ui.figure.FigureViewer
 import com.fullskat.phone.ui.onboarding.OnboardingScreen
 import com.fullskat.phone.ui.onboarding.OnboardingViewModel
+import com.fullskat.phone.ui.onboarding.ServerError
+import com.fullskat.phone.ui.onboarding.SetupStep
 import com.fullskat.phone.ui.onboarding.SignUpError
+import com.fullskat.phone.ui.admin.AccountsState
+import com.fullskat.phone.ui.admin.CodexAccountsScreen
+import com.fullskat.phone.ui.admin.CodexAccountsViewModel
+import com.fullskat.phone.ui.admin.GatewayScreen
+import com.fullskat.phone.ui.admin.GatewayViewModel
+import com.fullskat.phone.ui.admin.SignInState
+import com.fullskat.phone.setup.InstallException
+import com.fullskat.phone.setup.InstallStep
+import com.fullskat.core.net.CodexAccount
+import com.fullskat.core.net.CodexSignIn
+import com.fullskat.core.net.Gateway
 import com.fullskat.phone.ui.settings.ConnectionStatus
 import com.fullskat.phone.ui.settings.DevicesContent
 import com.fullskat.phone.ui.settings.DevicesState
@@ -192,6 +205,7 @@ val area = PI * r * r // 28.27
                 user = User("u_1", "Миша", now),
                 device = Device("p1", DeviceKind.PHONE, "Pixel 9", now, now, current = true),
                 info = info,
+                owner = true,
             ),
         )
         app.core.session.savePrefs(Prefs(model = "claude-sonnet-5-5", effort = "high", webSearch = true, figures = true))
@@ -281,14 +295,55 @@ val area = PI * r * r // 28.27
 
     @Test fun onboarding() {
         val vm = OnboardingViewModel(app)
-        shot("01_onboarding") { OnboardingScreen(vm) {} }
+        shot("01_onboarding") { OnboardingScreen(vm) { _, _ -> } }
+    }
+
+    @Test fun onboarding_server_error() {
+        val vm = OnboardingViewModel(app)
+        vm.showServerError(ServerError.UNREACHABLE, "skat.example.org")
+        shot("01b_onboarding_unreachable") { OnboardingScreen(vm) { _, _ -> } }
+    }
+
+    @Test fun onboarding_trust() {
+        val vm = OnboardingViewModel(app)
+        vm.showUntrusted("https://203.0.113.7:8443", "3f9a1c0b7d2e4f6a8b1c3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f1a3b5c7d9e1f3a")
+        shot("01c_onboarding_trust") { OnboardingScreen(vm) { _, _ -> } }
+    }
+
+    @Test fun onboarding_vds() {
+        val vm = OnboardingViewModel(app)
+        vm.showVds("203.0.113.7", "root")
+        shot("01d_setup_vds") { OnboardingScreen(vm) { _, _ -> } }
+    }
+
+    @Test fun onboarding_installing() {
+        val vm = OnboardingViewModel(app)
+        vm.showInstall(listOf(InstallStep.CONNECT, InstallStep.PACKAGES, InstallStep.SERVER), InstallStep.SERVER)
+        shot("01e_setup_installing") { OnboardingScreen(vm) { _, _ -> } }
+    }
+
+    @Test fun onboarding_install_failed() {
+        val vm = OnboardingViewModel(app)
+        vm.showInstall(
+            listOf(InstallStep.CONNECT, InstallStep.PACKAGES),
+            null,
+            InstallException(InstallStep.PACKAGES, InstallException.Reason.FAILED, "E: Unable to locate package curl\nE: dpkg was interrupted"),
+        )
+        shot("01f_setup_failed") { OnboardingScreen(vm) { _, _ -> } }
+    }
+
+    @Test fun onboarding_codex_offer() {
+        val vm = OnboardingViewModel(app)
+        app.core.useServer(com.fullskat.core.ServerEndpoint("https://203.0.113.7:8443", "3f9a1c0b"))
+        vm.show(SetupStep.CODEX_OFFER)
+        shot("01g_setup_codex_offer") { OnboardingScreen(vm) { _, _ -> } }
     }
 
     @Test fun onboarding_error() {
         val vm = OnboardingViewModel(app)
         vm.onPasscode("4821")
-        vm.showError(SignUpError.WrongPasscode)
-        shot("02_onboarding_wrong") { OnboardingScreen(vm) {} }
+        vm.show(SetupStep.SIGN_UP, SignUpError.WrongPasscode)
+        shot("02_onboarding_wrong") { OnboardingScreen(vm) { _, _ -> } }
     }
 
     @Test fun dialogs() {
@@ -441,12 +496,59 @@ val area = PI * r * r // 28.27
         captureScreen("18b_model_menu_limits")
     }
 
-    @Test fun link_watch() = shot("19_link_watch") { LinkWatchContent("K7Q2", LinkState.Entering, {}, {}, {}, {}) }
+    @Test fun link_watch() = shot("19_link_watch") { LinkWatchContent(LinkState.Waiting("Galaxy Watch7"), {}, {}, {}) }
 
-    @Test fun link_watch_wrong() = shot("20_link_watch_wrong") { LinkWatchContent("", LinkState.WrongCode, {}, {}, {}, {}) }
+    @Test fun link_watch_none() = shot("20_link_watch_none") { LinkWatchContent(LinkState.NoWatch, {}, {}, {}) }
 
-    @Test fun link_watch_done() = shot("21_link_watch_done") {
-        LinkWatchContent("K7Q2ZP", LinkState.Linked(Device("w1", DeviceKind.WATCH, "Galaxy Watch7")), {}, {}, {}, {})
+    @Test fun link_watch_done() = shot("21_link_watch_done") { LinkWatchContent(LinkState.Linked("Galaxy Watch7"), {}, {}, {}) }
+
+    // ---------------------------------------------------------------- the server owner: Codex LB and the gateway
+
+    private fun codexAccounts(): List<CodexAccount> {
+        val now = System.currentTimeMillis() / 1000
+        return listOf(
+            CodexAccount("a1", "misha@example.org", "Misha", "pro", "active", "",
+                listOf(UsageWindow(18_000, 0.72f, now + 3 * 3600 + 1200), UsageWindow(604_800, 0.41f, now + 4 * 86_400)), requests = 412),
+            CodexAccount("a2", "team@example.org", "Team", "plus", "rate_limited", "",
+                listOf(UsageWindow(18_000, 0f, now + 1500), UsageWindow(604_800, 0.18f, now + 2 * 86_400 + 5 * 3600)), requests = 980),
+            CodexAccount("a3", "old@example.org", "", "plus", "reauth_required", "token expired", emptyList()),
+        )
+    }
+
+    @Test fun codex_accounts() {
+        val vm = CodexAccountsViewModel(app)
+        vm.show(AccountsState.Loaded(codexAccounts()))
+        shot("21b_codex_accounts") { CodexAccountsScreen(vm, firstRun = false, onBack = {}) }
+    }
+
+    @Test fun codex_first_run() {
+        val vm = CodexAccountsViewModel(app)
+        vm.show(AccountsState.Loaded(emptyList()))
+        shot("21c_codex_first_run") { CodexAccountsScreen(vm, firstRun = true, onBack = {}) }
+    }
+
+    @Test fun codex_device_code() {
+        val vm = CodexAccountsViewModel(app)
+        vm.show(
+            AccountsState.Loaded(emptyList()),
+            SignInState.Waiting(CodexSignIn("f1", "device", "https://auth.openai.com/codex/device", "QX7M-4KPD", "", 900, 5)),
+        )
+        shot("21d_codex_device_code") { CodexAccountsScreen(vm, firstRun = true, onBack = {}) }
+    }
+
+    @Test fun codex_link() {
+        val vm = CodexAccountsViewModel(app)
+        vm.show(
+            AccountsState.Loaded(codexAccounts().take(1)),
+            SignInState.Waiting(CodexSignIn("f2", "browser", "", "", "https://auth.openai.com/oauth/authorize?client_id=x", 900, 0)),
+        )
+        shot("21e_codex_link") { CodexAccountsScreen(vm, firstRun = false, onBack = {}) }
+    }
+
+    @Test fun gateway() {
+        val vm = GatewayViewModel(app)
+        vm.show(Gateway("app", "https://lb.example.org/v1", hasKey = true, models = "gpt-6.1-terra, gpt-6-luna", managed = false, providerOk = true, providerReason = ""), "https://lb.example.org/v1")
+        shot("21f_gateway") { GatewayScreen(vm, onBack = {}) }
     }
 
     @Test fun devices() {
@@ -497,7 +599,7 @@ val area = PI * r * r // 28.27
     @Config(qualifiers = "+ru")
     @Test fun onboarding_ru() {
         val vm = OnboardingViewModel(app)
-        shot("26_onboarding_ru") { OnboardingScreen(vm) {} }
+        shot("26_onboarding_ru") { OnboardingScreen(vm) { _, _ -> } }
     }
 
     @Config(qualifiers = "+ru")
@@ -518,7 +620,14 @@ val area = PI * r * r // 28.27
     }
 
     @Config(qualifiers = "+ru")
-    @Test fun link_watch_ru() = shot("29_link_watch_ru") { LinkWatchContent("K7Q2Z", LinkState.Locked(240), {}, {}, {}, {}) }
+    @Test fun link_watch_ru() = shot("29_link_watch_ru") { LinkWatchContent(LinkState.Failed("signed_out"), {}, {}, {}) }
+
+    @Config(qualifiers = "+ru")
+    @Test fun codex_accounts_ru() {
+        val vm = CodexAccountsViewModel(app)
+        vm.show(AccountsState.Loaded(codexAccounts()))
+        shot("29b_codex_accounts_ru") { CodexAccountsScreen(vm, firstRun = false, onBack = {}) }
+    }
 
     // ---------------------------------------------------------------- install the watch app
 

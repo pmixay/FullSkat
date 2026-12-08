@@ -7,6 +7,9 @@ sealed class ApiException(message: String) : Exception(message) {
     /** The token is unknown or was revoked (the device was unlinked): forget the session. */
     class Unauthorized(message: String) : ApiException(message)
     class WrongPasscode : ApiException("invalid_passcode")
+
+    /** Only the server's owner may do this. */
+    class Forbidden(message: String) : ApiException(message)
     class Locked(val retryAfterSec: Int) : ApiException("locked")
 
     /** [code] is the server's error code ("rate_limited" for a short pause, "daily_limit" for the daily cap). */
@@ -74,14 +77,46 @@ data class Session(
     val device: Device,
     val info: ModelInfo,
     val firstSetup: Boolean = false,
+    /** This user runs the server: they may change its gateway and manage its Codex LB accounts. */
+    val owner: Boolean = false,
 )
 
-data class LinkStart(val linkId: String, val code: String, val expiresIn: Int, val period: Int)
+/**
+ * The server's OpenAI-compatible gateway as the owner sees it. [source]: "app" (set from the app), "env" (the
+ * server's configuration file) or "none". [managed]: a Codex LB on the server whose accounts can be managed.
+ */
+data class Gateway(
+    val source: String,
+    val baseUrl: String,
+    val hasKey: Boolean,
+    val models: String,
+    val managed: Boolean,
+    val providerOk: Boolean?,
+    val providerReason: String,
+)
 
-sealed interface LinkStatus {
-    data class Pending(val code: String, val expiresIn: Int, val period: Int) : LinkStatus
-    data class Linked(val session: Session) : LinkStatus
-}
+/** One ChatGPT account in the server's Codex LB with its rolling limits ([windows], shortest first). */
+data class CodexAccount(
+    val id: String,
+    val email: String,
+    val name: String,
+    val plan: String,
+    val status: String,
+    val reason: String,
+    val windows: List<UsageWindow>,
+    val requests: Int = 0,
+)
+
+/** A started sign-in: a [userCode] to enter at [verificationUrl] (device), or an [authorizationUrl] to open (browser). */
+data class CodexSignIn(
+    val flowId: String,
+    val method: String,
+    val verificationUrl: String,
+    val userCode: String,
+    val authorizationUrl: String,
+    val expiresIn: Int,
+    val interval: Int,
+)
 
 /** The user's shared preferences; null = the server default. */
 data class Prefs(

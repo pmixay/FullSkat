@@ -20,7 +20,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -52,7 +54,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.fullskat.core.ServerEndpoint
 import com.fullskat.core.session.SessionState
 import com.fullskat.core.ui.theme.Ember
 import com.fullskat.phone.BuildConfig
@@ -71,6 +72,8 @@ fun SettingsScreen(
     onLinkWatch: () -> Unit,
     onDevices: () -> Unit,
     onInstallWatch: () -> Unit,
+    onCodexAccounts: () -> Unit = {},
+    onGateway: () -> Unit = {},
 ) {
     val session by vm.session.collectAsStateWithLifecycle()
     var choosingEffort by remember { mutableStateOf(false) }
@@ -163,13 +166,38 @@ fun SettingsScreen(
                 )
             }
 
+            if (s.owner) {
+                // Only the account that set the server up manages it: its Codex LB accounts and the AI gateway.
+                item { SectionHeader(stringResource(R.string.settings_server)) }
+                item {
+                    ListItem(
+                        leadingContent = { RowIcon(vector = Icons.Default.Person) },
+                        headlineContent = { Text(stringResource(R.string.codex_title)) },
+                        supportingContent = { Text(stringResource(R.string.codex_row_desc)) },
+                        trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Ember.label) },
+                        colors = listColors(),
+                        modifier = Modifier.clickable(onClick = onCodexAccounts),
+                    )
+                }
+                item {
+                    ListItem(
+                        leadingContent = { RowIcon(vector = Icons.Default.Build) },
+                        headlineContent = { Text(stringResource(R.string.gateway_title)) },
+                        supportingContent = { Text(stringResource(R.string.gateway_row_desc)) },
+                        trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Ember.label) },
+                        colors = listColors(),
+                        modifier = Modifier.clickable(onClick = onGateway),
+                    )
+                }
+            }
+
             item { SectionHeader(stringResource(R.string.settings_about)) }
             item {
                 ListItem(
                     leadingContent = { RowIcon(vector = Icons.Default.Info) },
                     headlineContent = { Text(s.serverName ?: stringResource(R.string.app_name)) },
                     supportingContent = {
-                        Text(stringResource(R.string.settings_server_version, ServerEndpoint.URL.removePrefix("https://"), BuildConfig.VERSION_NAME))
+                        Text(stringResource(R.string.settings_server_version, vm.serverAddress, BuildConfig.VERSION_NAME))
                     },
                     colors = listColors(),
                 )

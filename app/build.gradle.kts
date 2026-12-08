@@ -52,7 +52,9 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.fullskat.watch"
+        // The phone app's package: the Wear OS data layer (linking the watch from the phone) only connects apps with
+        // the same package name and signature. The code keeps its own namespace.
+        applicationId = "com.fullskat.phone"
         minSdk = 33
         targetSdk = 37
         versionCode = (System.getenv("FULLSKAT_VERSION_CODE") ?: "1").toInt()
@@ -176,6 +178,8 @@ dependencies {
     implementation(libs.okhttp)
     implementation("com.k2fsa.sherpa:sherpa-onnx-static-link-onnxruntime:${libs.versions.sherpaOnnx.get()}@aar")
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.play.services.wearable)
+    implementation(libs.kotlinx.coroutines.play.services)
     implementation(libs.concurrent.futures)
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation("androidx.compose.ui:ui-test-manifest")

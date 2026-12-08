@@ -22,16 +22,27 @@ import okhttp3.Response
 import okio.BufferedSource
 import org.json.JSONArray
 import org.json.JSONObject
+import com.fullskat.core.ServerEndpoint
 import java.io.IOException
+import java.security.cert.CertificateException
+import java.security.cert.X509Certificate
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
 import java.util.concurrent.TimeUnit
 
 /**
- * HTTP client for the FullSkat server, protocol v2 (docs/PROTOCOL.md): accounts, code linking, prefs, sync,
- * live events, attachments and chat. One shared OkHttpClient keeps the TLS session warm between calls, which
- * is the single biggest network power saver on a watch. [baseUrl] is fixed per build (ServerEndpoint).
+ * HTTP client for the FullSkat server, protocol v2 (docs/PROTOCOL.md): accounts, devices, prefs, sync, live
+ * events, attachments, chat and the owner's server settings. One shared OkHttpClient keeps the TLS session warm
+ * between calls, which is the single biggest network power saver on a watch. The server is whatever [endpoint]
+ * says (set on first launch, see [ServerEndpoint]); with a pinned certificate only that certificate is trusted.
  */
-class ApiClient(private val baseUrl: String) {
-    val http: OkHttpClient = OkHttpClient.Builder()
+class ApiClient(initial: ServerEndpoint?) {
+    constructor(baseUrl: String) : this(ServerEndpoint(baseUrl))
+
+    private class Clients(val endpoint: ServerEndpoint, val http: OkHttpClient, val streaming: OkHttpClient)
+
+    private val base: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         .readTimeout(90, TimeUnit.SECONDS)
@@ -39,8 +50,30 @@ class ApiClient(private val baseUrl: String) {
         .retryOnConnectionFailure(true)
         .build()
 
+    @Volatile private var clients: Clients? = initial?.let(::clientsFor)
+
+    /** The server in use, null before one is chosen. */
+    val endpoint: ServerEndpoint? get() = clients?.endpoint
+
+    /** Switches to another server (or none); calls already running finish on the old one. */
+    fun setEndpoint(endpoint: ServerEndpoint?) {
+        if (endpoint == clients?.endpoint) return
+        clients = endpoint?.let(::clientsFor)
+    }
+
+    val http: OkHttpClient get() = current().http
+
     /** Long-lived streams (live events) must not time out between pings. */
-    private val streaming: OkHttpClient = http.newBuilder().readTimeout(70, TimeUnit.SECONDS).build()
+    private val streaming: OkHttpClient get() = current().streaming
+
+    private val baseUrl: String get() = current().endpoint.url
+
+    private fun current(): Clients = clients ?: throw ApiException.Network("no server chosen")
+
+    private fun clientsFor(endpoint: ServerEndpoint): Clients {
+        val http = endpoint.pin?.let { pinned(base, it) } ?: base
+        return Clients(endpoint, http, http.newBuilder().readTimeout(70, TimeUnit.SECONDS).build())
+    }
 
     private val json = "application/json; charset=utf-8".toMediaType()
 
@@ -58,31 +91,42 @@ class ApiClient(private val baseUrl: String) {
         }
     }
 
-    suspend fun linkStart(deviceId: String, deviceName: String, kind: String): LinkStart = io {
+    /** `GET /healthz` of a server that is not (yet) the one in use: true when a FullSkat server answers there. */
+    suspend fun check(endpoint: ServerEndpoint): Boolean = io {
+        val client = clientsFor(endpoint).http.newBuilder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS).build()
+        val req = Request.Builder().url(endpoint.url + "/healthz").get().build()
+        withCall(client, req) { resp ->
+            val text = resp.body.string()
+            resp.code == 200 && runCatching { JSONObject(text).optBoolean("ok") }.getOrDefault(false)
+        }
+    }
+
+    /**
+     * The certificate a server shows, without trusting it: for an address whose certificate no CA signed (the
+     * installer's self-signed one), so the user can compare its fingerprint and pin it. Null when there is none.
+     */
+    suspend fun peekCertificate(url: String): X509Certificate? = io {
+        var seen: X509Certificate? = null
+        val tm = object : X509TrustManager {
+            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) = throw CertificateException()
+            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
+                seen = chain.firstOrNull()
+                throw CertificateException("only looking") // never trusted: the handshake stops here
+            }
+            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+        }
+        val ctx = SSLContext.getInstance("TLS").apply { init(null, arrayOf<TrustManager>(tm), null) }
+        val client = base.newBuilder().sslSocketFactory(ctx.socketFactory, tm).connectTimeout(8, TimeUnit.SECONDS).build()
+        runCatching { client.newCall(Request.Builder().url("$url/healthz").get().build()).execute().close() }
+        seen
+    }
+
+    /** The signed-in user adds another device (its watch) and gets that device's session, token included. */
+    suspend fun addDevice(token: String, deviceId: String, deviceName: String, kind: String): Session = io {
         val body = JSONObject().put("device_id", deviceId).put("device_name", deviceName).put("device_kind", kind)
-        call(post("/v1/link/start", body, token = null)) { code, text ->
-            if (code != 200) throw error(code, text)
-            val o = JSONObject(text)
-            LinkStart(o.getString("link_id"), o.getString("code"), o.optInt("expires_in", 30), o.optInt("period", 30))
-        }
-    }
-
-    /** Long-polls for up to [waitSec]: the next code when it rotates, or the session once a phone entered the code. */
-    suspend fun linkStatus(linkId: String, waitSec: Int = 25): LinkStatus = io {
-        val req = Request.Builder().url("$baseUrl/v1/link/status?link_id=${enc(linkId)}&wait=$waitSec").get().build()
-        callWith(streaming, req) { code, text ->
-            if (code != 200) throw error(code, text)
-            val o = JSONObject(text)
-            if (o.optString("status") == "linked") LinkStatus.Linked(JsonModels.session(o, firstSetupDefault = false))
-            else LinkStatus.Pending(o.optString("code"), o.optInt("expires_in", 30), o.optInt("period", 30))
-        }
-    }
-
-    /** The signed-in user enters a code a new device shows; returns that device. */
-    suspend fun linkClaim(token: String, code: String): Device = io {
-        call(post("/v1/link/claim", JSONObject().put("code", code), token)) { status, text ->
-            if (status != 200) throw error(status, text)
-            JsonModels.device(JSONObject(text).getJSONObject("device"))
+        call(post("/v1/devices", body, token)) { code, text ->
+            if (code != 200 && code != 201) throw error(code, text)
+            JsonModels.session(JSONObject(text), firstSetupDefault = false)
         }
     }
 
@@ -229,6 +273,66 @@ class ApiClient(private val baseUrl: String) {
         }
     }.flowOn(Dispatchers.IO)
 
+    // ---------------------------------------------------------------- the owner's server settings
+
+    suspend fun gateway(token: String): Gateway = io {
+        call(get("/v1/admin/gateway", token)) { code, text ->
+            if (code != 200) throw error(code, text)
+            JsonModels.gateway(JSONObject(text))
+        }
+    }
+
+    /** [apiKey] null keeps the stored key; an empty [baseUrl] goes back to the server's own configuration. */
+    suspend fun putGateway(token: String, baseUrl: String, apiKey: String?, models: String): Gateway = io {
+        val body = JSONObject().put("base_url", baseUrl).put("models", models)
+        if (apiKey != null) body.put("api_key", apiKey)
+        val req = Request.Builder().url("${this.baseUrl}/v1/admin/gateway").header("Authorization", "Bearer $token")
+            .put(body.toString().toRequestBody(json)).build()
+        call(req) { code, text ->
+            if (code != 200) throw error(code, text)
+            JsonModels.gateway(JSONObject(text))
+        }
+    }
+
+    suspend fun codexAccounts(token: String): List<CodexAccount> = io {
+        call(get("/v1/admin/codex/accounts", token)) { code, text ->
+            if (code != 200) throw error(code, text)
+            JsonModels.list(JSONObject(text).optJSONArray("accounts"), JsonModels::codexAccount)
+        }
+    }
+
+    /** Starts adding a ChatGPT account to the server's Codex LB: [method] "device" (a code) or "browser" (a link). */
+    suspend fun codexSignIn(token: String, method: String): CodexSignIn = io {
+        call(post("/v1/admin/codex/accounts", JSONObject().put("method", method), token)) { code, text ->
+            if (code != 200) throw error(code, text)
+            JsonModels.codexSignIn(JSONObject(text))
+        }
+    }
+
+    /** "pending", "success" or "error" (with the reason) of a sign-in. */
+    suspend fun codexSignInStatus(token: String, flowId: String): Pair<String, String> = io {
+        call(get("/v1/admin/codex/sign-ins/${enc(flowId)}", token)) { code, text ->
+            if (code != 200) throw error(code, text)
+            val o = JSONObject(text)
+            o.optString("status", "pending") to o.optString("error")
+        }
+    }
+
+    suspend fun codexSignInCallback(token: String, flowId: String, callbackUrl: String): Pair<String, String> = io {
+        call(post("/v1/admin/codex/sign-ins/${enc(flowId)}/callback", JSONObject().put("callback_url", callbackUrl), token)) { code, text ->
+            if (code != 200) throw error(code, text)
+            val o = JSONObject(text)
+            o.optString("status", "error") to o.optString("error")
+        }
+    }
+
+    /** [action]: "pause", "resume" or "delete". */
+    suspend fun codexAccountAction(token: String, accountId: String, action: String) = io {
+        val req = if (action == "delete") delete("/v1/admin/codex/accounts/${enc(accountId)}", token)
+        else post("/v1/admin/codex/accounts/${enc(accountId)}/$action", JSONObject(), token)
+        call(req) { code, text -> if (code !in 200..299) throw error(code, text) }
+    }
+
     // ---------------------------------------------------------------- plumbing
 
     /** Reads SSE frames, calling [onEvent] for each until it returns false or the stream ends. */
@@ -316,6 +420,7 @@ class ApiClient(private val baseUrl: String) {
         val retry = retryAfterHeader ?: bodyRetry
         return when (status) {
             401 -> if (code == "invalid_passcode") ApiException.WrongPasscode() else ApiException.Unauthorized(message)
+            403 -> ApiException.Forbidden(message)
             404 -> ApiException.NotFound(code, message)
             429 -> if (code == "locked") ApiException.Locked(retry.takeIf { it > 0 } ?: 60)
             else ApiException.RateLimited(retry.takeIf { it > 0 } ?: 30, code.ifBlank { "rate_limited" })
@@ -325,6 +430,26 @@ class ApiClient(private val baseUrl: String) {
 
     companion object {
         private const val TAG = "ApiClient"
+
+        /** A client that trusts exactly the certificate with this pin, for this server only (any host name it is reached by). */
+        internal fun pinned(base: OkHttpClient, pin: String): OkHttpClient {
+            val tm = object : X509TrustManager {
+                override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) = throw CertificateException()
+                override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
+                    val leaf = chain.firstOrNull() ?: throw CertificateException("no certificate")
+                    if (ServerEndpoint.pinOf(leaf) != pin) throw CertificateException("the server's certificate changed")
+                }
+                override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+            }
+            val ctx = SSLContext.getInstance("TLS").apply { init(null, arrayOf<TrustManager>(tm), null) }
+            return base.newBuilder()
+                .sslSocketFactory(ctx.socketFactory, tm)
+                // The pin is the identity; the self-signed certificate names an IP address the host may differ from.
+                .hostnameVerifier { _, session ->
+                    (session.peerCertificates.firstOrNull() as? X509Certificate)?.let { ServerEndpoint.pinOf(it) == pin } == true
+                }
+                .build()
+        }
 
         internal fun warn(message: String) {
             runCatching { Log.w(TAG, message) }

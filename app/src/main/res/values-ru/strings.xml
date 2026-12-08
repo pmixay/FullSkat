@@ -73,8 +73,12 @@
     <string name="phone_not_connected">Телефон не подключён</string>
     <string name="link_failed">Не удалось открыть</string>
     <string name="link_title">Привяжите к телефону</string>
-    <string name="link_hint">На телефоне: FullSkat → Привязать часы, введите этот код</string>
-    <string name="link_offline">Нет связи. Пробую снова…</string>
+    <string name="link_hint">Откройте FullSkat на телефоне — он сам привяжет часы.</string>
+    <string name="link_no_phone">Рядом нет телефона с FullSkat. Установите его и держите часы подключёнными.</string>
+    <string name="link_phone_signed_out">Сначала зарегистрируйтесь в FullSkat на телефоне.</string>
+    <string name="link_phone_offline">Телефон не может связаться с сервером.</string>
+    <string name="link_phone_error">Сервер отказал. Попробуйте ещё раз.</string>
+    <string name="link_retry">Ещё раз</string>
     <string name="link_done">Привязано</string>
     <string name="settings_unlink">Отвязать часы</string>
     <string name="settings_unlink_q">Отвязать эти часы? Диалоги останутся на телефоне и сервере.</string>

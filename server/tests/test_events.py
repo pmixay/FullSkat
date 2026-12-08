@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from httpx import AsyncClient
 
 from fullskat_server.events import EventHub
-from helpers import REGISTER, AsgiStream, bearer, register, token_for
+from helpers import AsgiStream, REGISTER, add_watch, bearer, register, token_for
 
 
 def events(app: FastAPI, token: str) -> AsgiStream:
@@ -56,9 +56,7 @@ async def test_ping_keeps_the_connection_alive(app: FastAPI, client: AsyncClient
 async def test_revoked_when_the_device_is_unlinked(app: FastAPI, client: AsyncClient) -> None:
     phone = await register(client)
     other_phone = await token_for(client, device_id="phone-2", name="Миша")  # a second account, unaffected
-    link = (await client.post("/v1/link/start", json={"device_id": "watch-1", "device_kind": "watch"})).json()
-    await client.post("/v1/link/claim", json={"code": link["code"]}, headers=bearer(phone["token"]))
-    watch = (await client.get("/v1/link/status", params={"link_id": link["link_id"]})).json()["token"]
+    watch = (await add_watch(client, phone["token"]))["token"]
     app.state.timing.ping_interval = 0.1
     async with events(app, watch) as watch_stream, events(app, phone["token"]) as phone_stream, \
             events(app, other_phone) as unrelated:

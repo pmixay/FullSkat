@@ -25,3 +25,14 @@
 # crypto, util, asn1, cert and operator packages contain no Class.forName, so R8 may shrink it. Its LDAP cert store
 # classes (unused) refer to javax.naming, which Android lacks.
 -dontwarn javax.naming.**
+
+# ---- Server installer: JSch ----
+# JSch creates its ciphers, key exchanges, MACs and signature schemes by class name from its configuration
+# (Class.forName), so its classes keep their names.
+-keep class com.jcraft.jsch.** { *; }
+-dontwarn com.jcraft.jsch.**
+-dontwarn org.ietf.jgss.**
+-dontwarn org.newsclub.net.unix.**
+-dontwarn com.sun.jna.**
+-dontwarn org.apache.logging.log4j.**
+-dontwarn org.slf4j.**

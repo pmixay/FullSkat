@@ -216,7 +216,7 @@ class AssistantTurn(
     private fun ApiException.kind(): ErrorKind = when (this) {
         is ApiException.Network -> ErrorKind.NO_CONNECTION
         is ApiException.Unauthorized, is ApiException.WrongPasscode -> ErrorKind.UNAUTHORIZED
-        is ApiException.NotFound -> ErrorKind.SERVER
+        is ApiException.NotFound, is ApiException.Forbidden -> ErrorKind.SERVER
         is ApiException.Locked -> ErrorKind.RATE_LIMITED
         is ApiException.RateLimited -> if (code == "daily_limit") ErrorKind.DAILY_LIMIT else ErrorKind.RATE_LIMITED
         is ApiException.Server -> when (code) {

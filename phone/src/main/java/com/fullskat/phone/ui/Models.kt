@@ -1,6 +1,5 @@
 package com.fullskat.phone.ui
 
-import com.fullskat.core.account.AccountRepository
 import com.fullskat.core.net.ModelInfo
 import com.fullskat.core.net.UsageWindow
 
@@ -62,10 +61,6 @@ fun modelDisplayName(id: String): String {
     val familyName = family.joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
     return listOf(familyName, version.joinToString(".")).filter { it.isNotEmpty() }.joinToString(" ")
 }
-
-/** What the user typed as a link code: upper case, only characters of the server's code alphabet, at most 6. */
-fun filterLinkCode(raw: String): String =
-    raw.uppercase().filter { it in AccountRepository.CODE_ALPHABET }.take(AccountRepository.CODE_LENGTH)
 
 /**
  * A message as one line for the dialog list: figures and code as short labels, Markdown marks dropped, formulas

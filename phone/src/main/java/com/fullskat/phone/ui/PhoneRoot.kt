@@ -26,6 +26,10 @@ import com.fullskat.core.ui.rich.LocalFigureOpener
 import com.fullskat.core.ui.theme.Ember
 import com.fullskat.phone.PhoneContainer
 import com.fullskat.phone.R
+import com.fullskat.phone.ui.admin.CodexAccountsScreen
+import com.fullskat.phone.ui.admin.CodexAccountsViewModel
+import com.fullskat.phone.ui.admin.GatewayScreen
+import com.fullskat.phone.ui.admin.GatewayViewModel
 import com.fullskat.phone.ui.chat.ChatScreen
 import com.fullskat.phone.ui.chat.ChatViewModel
 import com.fullskat.phone.ui.chat.ImageViewer
@@ -53,10 +57,13 @@ private object Routes {
     const val LINK = "settings/link"
     const val DEVICES = "settings/devices"
     const val INSTALL_WATCH = "settings/install-watch"
+    const val CODEX = "settings/codex?first={first}"
+    const val GATEWAY = "settings/gateway"
     const val FIGURE = "figure"
     const val IMAGE = "image/{id}?w={w}&h={h}"
 
     fun chat(id: String) = "chat/$id"
+    fun codex(first: Boolean = false) = "settings/codex?first=$first"
     fun image(ref: AttachmentRef) = "image/${ref.id}?w=${ref.width}&h=${ref.height}"
 }
 
@@ -94,9 +101,11 @@ fun PhoneRoot(app: PhoneContainer) {
             NavHost(nav, startDestination = start, modifier = Modifier.fillMaxSize().background(Ember.background)) {
                 composable(Routes.ONBOARDING) {
                     val context = LocalContext.current
-                    OnboardingScreen(viewModel { OnboardingViewModel(app) }) { firstSetup ->
-                        if (firstSetup) Toast.makeText(context, R.string.onboarding_first_done, Toast.LENGTH_LONG).show()
+                    OnboardingScreen(viewModel { OnboardingViewModel(app) }) { firstSetup, addAccounts ->
+                        if (firstSetup && !addAccounts) Toast.makeText(context, R.string.onboarding_first_done, Toast.LENGTH_LONG).show()
                         nav.navigate(Routes.DIALOGS) { popUpTo(Routes.ONBOARDING) { inclusive = true } }
+                        // A new server with its own Codex LB and no accounts yet: add one before the first question.
+                        if (addAccounts) nav.navigate(Routes.codex(first = true))
                     }
                 }
                 composable(Routes.DIALOGS) {
@@ -121,8 +130,18 @@ fun PhoneRoot(app: PhoneContainer) {
                         onLinkWatch = { nav.navigate(Routes.LINK) },
                         onDevices = { nav.navigate(Routes.DEVICES) },
                         onInstallWatch = { nav.navigate(Routes.INSTALL_WATCH) },
+                        onCodexAccounts = { nav.navigate(Routes.codex()) },
+                        onGateway = { nav.navigate(Routes.GATEWAY) },
                     )
                 }
+                composable(Routes.CODEX, arguments = listOf(navArgument("first") { type = NavType.BoolType; defaultValue = false })) { entry ->
+                    CodexAccountsScreen(
+                        viewModel { CodexAccountsViewModel(app) },
+                        firstRun = entry.arguments?.getBoolean("first") ?: false,
+                        onBack = { nav.popBackStack() },
+                    )
+                }
+                composable(Routes.GATEWAY) { GatewayScreen(viewModel { GatewayViewModel(app) }, onBack = { nav.popBackStack() }) }
                 composable(Routes.INSTALL_WATCH) {
                     InstallWatchScreen(
                         viewModel { InstallWatchViewModel(app) },
@@ -131,7 +150,13 @@ fun PhoneRoot(app: PhoneContainer) {
                         onLinkWatch = { nav.navigate(Routes.LINK) { popUpTo(Routes.INSTALL_WATCH) { inclusive = true } } },
                     )
                 }
-                composable(Routes.LINK) { LinkWatchScreen(viewModel { LinkViewModel(app) }, onBack = { nav.popBackStack() }) }
+                composable(Routes.LINK) {
+                    LinkWatchScreen(
+                        viewModel { LinkViewModel(app) },
+                        onBack = { nav.popBackStack() },
+                        onInstallWatch = { nav.navigate(Routes.INSTALL_WATCH) { popUpTo(Routes.LINK) { inclusive = true } } },
+                    )
+                }
                 composable(Routes.DEVICES) {
                     DevicesScreen(
                         viewModel { DevicesViewModel(app) },

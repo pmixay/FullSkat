@@ -4,7 +4,6 @@ import android.os.Build
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.fullskat.core.account.LinkState
 import com.fullskat.core.db.DialogSummary
 import com.fullskat.core.db.MessageEntity
 import com.fullskat.core.net.Prefs
@@ -12,13 +11,12 @@ import com.fullskat.watch.AppContainer
 import com.fullskat.watch.data.prefs.Settings
 import com.fullskat.watch.domain.AssistantTurn
 import com.fullskat.watch.domain.TurnState
+import com.fullskat.watch.link.PhoneLinkState
 import com.fullskat.watch.tile.FullSkatTileService
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -74,29 +72,19 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
 
     // ------------------------------------------------------------ linking
 
-    private val _link = MutableStateFlow<LinkState?>(null)
+    /** Where linking with the phone stands (the setup screen). */
+    val link: StateFlow<PhoneLinkState> = container.phoneLink.state
 
-    /** The code to show while this watch waits to be linked from the phone. */
-    val link: StateFlow<LinkState?> = _link.asStateFlow()
-    private var linkJob: Job? = null
-
-    fun startLinking() {
-        if (linkJob?.isActive == true) return
-        linkJob = viewModelScope.launch {
-            core.account.link(deviceName()).collect { _link.value = it }
-        }
-    }
-
-    fun stopLinking() {
-        linkJob?.cancel()
-        linkJob = null
-        _link.value = null
+    /** Asks the phone for a session; again whenever the user taps retry. */
+    fun askPhone() {
+        viewModelScope.launch { container.phoneLink.ask() }
     }
 
     /** Unlinks this watch from the account (it forgets the dialogs; they stay on the phone and the server). */
     fun unlink() {
         viewModelScope.launch {
             core.account.signOut()
+            container.phoneLink.reset()
             FullSkatTileService.requestUpdate(container.appContext)
         }
     }

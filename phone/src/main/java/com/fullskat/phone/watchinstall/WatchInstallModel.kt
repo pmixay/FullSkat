@@ -14,8 +14,14 @@ import javax.net.ssl.SSLHandshakeException
 // The pure parts of the watch installer: what the watch's tools print, addresses typed by hand, mDNS service names and
 // how failures read. Kept free of Android classes so they are tested on the JVM (WatchInstallTest).
 
-/** The package the bundled watch app installs as. */
-const val WATCH_PACKAGE = "com.fullskat.watch"
+/**
+ * The package the bundled watch app installs as: the phone's own, because the Wear OS data layer (linking the watch)
+ * only connects apps with the same package name and signature.
+ */
+const val WATCH_PACKAGE = "com.fullskat.phone"
+
+/** What the watch app was called before it shared the phone's package; removed after an install. */
+const val LEGACY_WATCH_PACKAGE = "com.fullskat.watch"
 
 /** An app version as Android sees it. */
 data class AppVersion(val name: String, val code: Long) {
@@ -145,7 +151,7 @@ fun watchInfo(props: Map<String, String>, dumpsys: String, deviceName: String = 
     deviceName = deviceName.trim().takeUnless { it == "null" }.orEmpty(), // `settings get` prints "null" for no value
 )
 
-/** The launcher activity from `cmd package resolve-activity --brief`: its last line, like `com.fullskat.watch/.MainActivity`. */
+/** The launcher activity from `cmd package resolve-activity --brief`: its last line, like `com.fullskat.phone/com.fullskat.watch.MainActivity`. */
 fun parseResolvedActivity(output: String, pkg: String = WATCH_PACKAGE): String? =
     output.lineSequence().map { it.trim() }.lastOrNull { it.startsWith("$pkg/") && it.length > pkg.length + 1 }
 

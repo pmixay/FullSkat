@@ -1,4 +1,5 @@
-// The phone app: sign-up, chat by text, voice and images, models and settings, linking the watch. Everything
+// The phone app: choosing or installing the server, sign-up, chat by text, voice and images, models and settings,
+// linking the watch, the server owner's settings (gateway, Codex LB accounts). Everything
 // it shares with the watch (API client, synced dialogs, chat, renderer) lives in :core.
 import javax.inject.Inject
 
@@ -33,6 +34,20 @@ abstract class BundleWatchApk : DefaultTask() {
 val bundleWatchApk = tasks.register<BundleWatchApk>("bundleWatchApk") {
     dependsOn(":app:assembleRelease")
     apkDir.set(rootProject.layout.projectDirectory.dir("app/build/outputs/apk/release"))
+}
+
+// The server travels inside the phone app too: its installer (first launch -> Install FullSkat on a VDS) uploads the
+// asset fullskat-server.tar.gz, made from this repository's server/ (code and pyproject only), and installs it there.
+val bundleServer = tasks.register<Tar>("bundleServer") {
+    compression = Compression.GZIP
+    archiveFileName.set("fullskat-server.tar.gz")
+    destinationDirectory.set(layout.buildDirectory.dir("generated/serverAssets"))
+    from(rootProject.layout.projectDirectory.dir("server")) {
+        include("pyproject.toml", "README.md", "fullskat_server/**")
+        exclude("**/__pycache__/**", "**/*.pyc")
+    }
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
 }
 
 // Release signing: uses a keystore from environment variables (CI secrets) when present,
@@ -133,6 +148,9 @@ androidComponents {
     onVariants(selector().withBuildType("release")) { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(bundleWatchApk, BundleWatchApk::outputDir)
     }
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(bundleServer) { it.destinationDirectory }
+    }
 }
 
 kotlin {
@@ -162,6 +180,11 @@ dependencies {
     implementation(libs.libadb.android)
     implementation(libs.conscrypt.android)
     implementation(libs.bouncycastle.pkix)
+    // Linking the watch over the Wear OS data layer (Bluetooth, or Wi-Fi and the cloud when the watch is away).
+    implementation(libs.play.services.wearable)
+    implementation(libs.kotlinx.coroutines.play.services)
+    // Installing the server on a VDS over SSH (password login), first launch.
+    implementation(libs.jsch)
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation(libs.junit)

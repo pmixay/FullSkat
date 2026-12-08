@@ -4,7 +4,6 @@ import com.fullskat.core.net.ApiException
 import com.fullskat.core.net.ModelInfo
 import com.fullskat.core.net.ProviderInfo
 import com.fullskat.phone.chat.ChatError
-import com.fullskat.phone.ui.filterLinkCode
 import com.fullskat.phone.ui.modelDisplayName
 import com.fullskat.phone.ui.previewText
 import com.fullskat.phone.ui.providerGroups
@@ -44,12 +43,6 @@ class ModelsTest {
         val groups = providerGroups(ModelInfo())
         assertEquals(listOf("anthropic"), groups.map { it.id })
         assertTrue(groups[0].models.size >= 3)
-    }
-
-    @Test fun linkCodeKeepsOnlyTheAlphabet() {
-        assertEquals("K7Q2ZP", filterLinkCode("k7q-2zp"))
-        assertEquals("K7Q2ZP", filterLinkCode(" K7Q 2ZP X9 "))
-        assertEquals("ABC", filterLinkCode("a0b1cOI"))
     }
 
     @Test fun previewDropsMarkupAndFigures() {

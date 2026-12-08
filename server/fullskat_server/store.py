@@ -1,4 +1,4 @@
-"""Everything the server keeps, in DATA_DIR/fullskat.db: the passcode, users, devices, code links, dialogs,
+"""Everything the server keeps, in DATA_DIR/fullskat.db: the passcode, users, devices, dialogs,
 messages, attachments, preferences and each user's change sequence (see docs/PROTOCOL.md, Sync).
 
 Each public method is one transaction on the database thread (`offloaded`). Every change of a user's
@@ -18,7 +18,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
-from . import linking
 from .auth import PasscodeRecord, read_legacy_state
 from .db import Database, offloaded
 
@@ -62,21 +61,6 @@ class InvalidRequest(StoreError):
 
 
 # ---- results ------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class LinkState:
-    claimed: bool
-    code: str = ""
-    window: int = 0
-    sent_window: int = -1
-    t: float = 0.0  # the store's clock (unix seconds) when it was read
-
-
-@dataclass(frozen=True)
-class Claimed:
-    link_key: str
-    device: dict[str, Any]
 
 
 @dataclass(frozen=True)
@@ -158,7 +142,7 @@ class Store:
     def __init__(self, path: Path, clock: Clock = time.time) -> None:
         self.db = Database(path)
         self.clock = clock
-        self._secret = self._load_secret()
+        self._ensure_owner()
 
     def close(self) -> None:
         self.db.close()
@@ -166,16 +150,6 @@ class Store:
     def now(self) -> int:
         """Milliseconds since the epoch, from the injectable clock."""
         return int(self.clock() * 1000)
-
-    def _load_secret(self) -> bytes:
-        """The server secret behind link codes: generated once, kept in the database."""
-        with self.db.tx() as con:
-            row = con.execute("SELECT value FROM server_meta WHERE key = 'link_secret'").fetchone()
-            if row is not None:
-                return bytes.fromhex(row["value"])
-            secret = secrets.token_bytes(32)
-            con.execute("INSERT INTO server_meta (key, value) VALUES ('link_secret', ?)", (secret.hex(),))
-            return secret
 
     @staticmethod
     def _next_seq(con: sqlite3.Connection, user_id: str) -> int:
@@ -238,6 +212,7 @@ class Store:
                 "INSERT INTO devices (id, user_id, kind, name, token_hash, created_at, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (device_id, user_id, device_kind, device_name, token_hash, now, now),
             )
+            con.execute("INSERT OR IGNORE INTO server_meta (key, value) VALUES ('owner', ?)", (user_id,))
             user = self._one(con, "SELECT * FROM users WHERE id = ?", user_id)
             device = self._one(con, "SELECT * FROM devices WHERE id = ?", device_id)
             assert user is not None and device is not None
@@ -286,127 +261,78 @@ class Store:
         with self.db.tx() as con:
             return con.execute("DELETE FROM devices WHERE id = ? AND user_id = ?", (device_id, user_id)).rowcount == 1
 
-    # ---- code links ------------------------------------------------------------
-
-    def _purge_links(self, con: sqlite3.Connection, now_ms: int) -> None:
-        con.execute("DELETE FROM links WHERE polled_at < ?", (now_ms - linking.LINK_TTL * 1000,))
-        con.execute("DELETE FROM link_codes WHERE win < ?", (linking.window_of(now_ms / 1000) - 1,))
-
-    def _code_for(self, con: sqlite3.Connection, link_key: str, window: int) -> str:
-        """The code of a link in a window: the stored one, or a fresh one no other pending link has."""
-        row = con.execute("SELECT code FROM link_codes WHERE link_id = ? AND win = ?", (link_key, window)).fetchone()
-        if row is not None:
-            return str(row["code"])
-        for salt in range(64):
-            code = linking.derive_code(self._secret, link_key, window, salt)
-            try:
-                con.execute("INSERT INTO link_codes (win, code, link_id) VALUES (?, ?, ?)", (window, code, link_key))
-            except sqlite3.IntegrityError:
-                continue  # another pending link shows this code in this window
-            return code
-        raise RuntimeError("no free link code")  # 64 collisions in a row among ~10^9 codes: not going to happen
+    # ---- adding a device for the caller's account ------------------------------
 
     @offloaded
-    def create_link(self, link_key: str, device_id: str, device_name: str, device_kind: str) -> tuple[str, float]:
-        """Start a pending link; returns (current code, clock time in seconds)."""
+    def add_device(
+        self, user_id: str, device_id: str, device_name: str, device_kind: str, token_hash: str
+    ) -> tuple[dict[str, Any], dict[str, Any], bool]:
+        """Give `device_id` to the user with this token: a new device, or a known one (it keeps its record,
+        moves to this user and its old token stops working). Returns (user, device, created)."""
         now = self.now()
-        t = now / 1000
-        window = linking.window_of(t)
         with self.db.tx() as con:
-            self._purge_links(con, now)
-            con.execute(
-                "INSERT INTO links (id, device_id, device_name, device_kind, created_at, polled_at, sent_window) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (link_key, device_id, device_name, device_kind, now, now, window),
-            )
-            return self._code_for(con, link_key, window), t
-
-    @offloaded
-    def poll_link(self, link_key: str) -> LinkState | None:
-        """Status of a link (None: unknown or expired); counts as a poll, so it keeps the link alive."""
-        now = self.now()
-        t = now / 1000
-        with self.db.read() as con:  # unknown ids (no auth on this endpoint) cost one read, no write
-            link = self._one(con, "SELECT * FROM links WHERE id = ?", link_key)
-        if link is None or link["polled_at"] < now - linking.LINK_TTL * 1000:
-            return None  # an expired row goes with the next purge
-        with self.db.tx() as con:
-            con.execute("UPDATE links SET polled_at = ? WHERE id = ?", (now, link_key))
-            if link["claimed_by"] is not None:
-                return LinkState(claimed=True, t=t)
-            window = linking.window_of(t)
-            return LinkState(False, self._code_for(con, link_key, window), window, link["sent_window"], t)
-
-    @offloaded
-    def mark_link_sent(self, link_key: str, window: int) -> None:
-        """Remember that the device has heard the code of `window` (a later poll waits for the next change)."""
-        with self.db.tx() as con:
-            con.execute("UPDATE links SET sent_window = MAX(sent_window, ?) WHERE id = ?", (window, link_key))
-
-    @offloaded
-    def claim_link(self, user_id: str, code: str, caller_device_id: str) -> Claimed | None:
-        """Give the device of the pending link with this code to the user; None when no link has the code.
-
-        The code of the current window counts, and during the first GRACE seconds of a window also the code the
-        link showed in the previous one. The device keeps its record if it is known (it may change users) and
-        loses its old token at once; its new token is created when it collects it (deliver_link).
-        """
-        now = self.now()
-        t = now / 1000
-        window = linking.window_of(t)
-        windows = [window, window - 1] if linking.in_grace(t) else [window]
-        with self.db.tx() as con:
-            self._purge_links(con, now)
-            # Codes of the current window may not have been handed out yet (no poll since the rotation).
-            pending = con.execute("SELECT id FROM links WHERE claimed_by IS NULL ORDER BY created_at, rowid").fetchall()
-            for row in pending:
-                self._code_for(con, row["id"], window)
-            link = self._one(
-                con,
-                f"SELECT links.* FROM link_codes JOIN links ON links.id = link_codes.link_id "
-                f"WHERE link_codes.code = ? AND link_codes.win IN ({_placeholders(windows)}) AND links.claimed_by IS NULL "
-                f"ORDER BY link_codes.win DESC LIMIT 1",
-                code, *windows,
-            )
-            if link is None:
-                return None
-            if link["device_id"] == caller_device_id:
-                raise InvalidRequest("a device cannot link itself")
-            if self._one(con, "SELECT id FROM devices WHERE id = ?", link["device_id"]) is not None:
+            user = self._one(con, "SELECT * FROM users WHERE id = ?", user_id)
+            if user is None:
+                raise NotFound("no such user")
+            known = self._one(con, "SELECT id FROM devices WHERE id = ?", device_id) is not None
+            if known:
                 con.execute(
-                    "UPDATE devices SET user_id = ?, name = ?, kind = ?, token_hash = NULL, last_seen = ? WHERE id = ?",
-                    (user_id, link["device_name"], link["device_kind"], now, link["device_id"]),
+                    "UPDATE devices SET user_id = ?, name = ?, kind = ?, token_hash = ?, last_seen = ? WHERE id = ?",
+                    (user_id, device_name, device_kind, token_hash, now, device_id),
                 )
             else:
                 con.execute(
                     "INSERT INTO devices (id, user_id, kind, name, token_hash, created_at, last_seen) "
-                    "VALUES (?, ?, ?, ?, NULL, ?, ?)",
-                    (link["device_id"], user_id, link["device_kind"], link["device_name"], now, now),
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (device_id, user_id, device_kind, device_name, token_hash, now, now),
                 )
-            con.execute("UPDATE links SET claimed_by = ?, claimed_at = ? WHERE id = ?", (user_id, now, link["id"]))
-            device = self._one(con, "SELECT * FROM devices WHERE id = ?", link["device_id"])
+            device = self._one(con, "SELECT * FROM devices WHERE id = ?", device_id)
             assert device is not None
-            return Claimed(link["id"], device)
+            return user, device, not known
+
+    # ---- the owner and server settings -------------------------------------------
 
     @offloaded
-    def deliver_link(self, link_key: str, token_hash: str) -> tuple[dict[str, Any], dict[str, Any]] | None:
-        """Finish a claimed link: the device gets this token and the link is gone. None if it cannot be finished."""
-        now = self.now()
+    def owner_id(self) -> str | None:
+        """The user who runs this server (the first one to sign up): only they may change server settings."""
+        with self.db.read() as con:
+            row = con.execute("SELECT value FROM server_meta WHERE key = 'owner'").fetchone()
+        return str(row["value"]) if row is not None else None
+
+    @offloaded
+    def get_meta(self, key: str) -> str | None:
+        with self.db.read() as con:
+            row = con.execute("SELECT value FROM server_meta WHERE key = ?", (key,)).fetchone()
+        return str(row["value"]) if row is not None else None
+
+    def get_meta_now(self, key: str) -> str | None:
+        """get_meta for startup code that runs before the event loop."""
+        with self.db.read() as con:
+            row = con.execute("SELECT value FROM server_meta WHERE key = ?", (key,)).fetchone()
+        return str(row["value"]) if row is not None else None
+
+    @offloaded
+    def set_meta(self, key: str, value: str | None) -> None:
         with self.db.tx() as con:
-            link = self._one(con, "SELECT * FROM links WHERE id = ? AND claimed_by IS NOT NULL", link_key)
-            if link is None:
-                return None
-            con.execute("DELETE FROM links WHERE id = ?", (link_key,))
-            updated = con.execute(
-                "UPDATE devices SET token_hash = ?, last_seen = ? WHERE id = ? AND user_id = ?",
-                (token_hash, now, link["device_id"], link["claimed_by"]),
-            ).rowcount
-            if not updated:
-                return None  # unlinked again before it collected its token
-            user = self._one(con, "SELECT * FROM users WHERE id = ?", link["claimed_by"])
-            device = self._one(con, "SELECT * FROM devices WHERE id = ?", link["device_id"])
-            assert user is not None and device is not None
-            return user, device
+            if value is None:
+                con.execute("DELETE FROM server_meta WHERE key = ?", (key,))
+            else:
+                con.execute(
+                    "INSERT INTO server_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    (key, value),
+                )
+
+    def _ensure_owner(self) -> None:
+        """Servers from before owners existed: the oldest user with a phone becomes the owner."""
+        with self.db.tx() as con:
+            if con.execute("SELECT 1 FROM server_meta WHERE key = 'owner'").fetchone() is not None:
+                return
+            row = con.execute(
+                "SELECT users.id FROM users JOIN devices ON devices.user_id = users.id WHERE devices.kind = 'phone' "
+                "ORDER BY users.created_at, users.rowid LIMIT 1"
+            ).fetchone()
+            if row is not None:
+                con.execute("INSERT INTO server_meta (key, value) VALUES ('owner', ?)", (row["id"],))
 
     # ---- preferences -----------------------------------------------------------
 

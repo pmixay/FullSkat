@@ -81,6 +81,10 @@ class Settings(BaseSettings):
     openai_max_tokens: int = Field(default=4096, ge=1)
     # Explicit per-model effort overrides; otherwise read gateway /models metadata.
     openai_model_efforts: dict[str, str] = Field(default_factory=dict)
+    # A Codex LB on this machine whose accounts the owner manages from the phone app (its dashboard API,
+    # normally http://127.0.0.1:2455; the installer sets it). Empty: no account management. A Codex LB on
+    # another machine is used through OPENAI_BASE_URL alone, without managing it.
+    codex_lb_url: str = ""
 
     # Identity and storage: DATA_DIR holds fullskat.db (SQLite) and attachments/ (images)
     server_name: str = "FullSkat"
@@ -90,11 +94,8 @@ class Settings(BaseSettings):
     pair_per_min: int = Field(default=5, ge=1)
     pair_lock_failures: int = Field(default=10, ge=1)
     pair_lock_minutes: int = Field(default=15, ge=1)
-    # Code linking: starts per client IP, claims per user (with a lockout after consecutive wrong codes)
-    link_start_per_min: int = Field(default=20, ge=1)
-    link_claim_per_min: int = Field(default=10, ge=1)
-    link_claim_lock_failures: int = Field(default=5, ge=1)
-    link_claim_lock_minutes: int = Field(default=5, ge=1)
+    # Devices a signed-in phone adds to its account (POST /v1/devices: linking a watch), per user
+    device_add_per_min: int = Field(default=10, ge=1)
     # Chat per user (all their devices together)
     chat_per_min: int = Field(default=20, ge=1)
     chat_per_day: int = Field(default=500, ge=1)
@@ -109,6 +110,10 @@ class Settings(BaseSettings):
 
     # Networking / misc
     trust_proxy_headers: bool = False
+    # Serve HTTPS directly (python -m fullskat_server), e.g. with the self-signed certificate the phone app's
+    # installer makes; the app pins it. Empty: plain HTTP (put a reverse proxy with a real certificate in front).
+    ssl_certfile: str = ""
+    ssl_keyfile: str = ""
     log_level: str = "INFO"
 
     @field_validator("openrouter_reasoning_effort", "anthropic_effort", "openai_reasoning_effort", mode="before")

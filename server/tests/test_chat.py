@@ -9,7 +9,7 @@ from httpx import ASGITransport, AsyncClient
 from fullskat_server.app import create_app
 from fullskat_server.config import Settings
 from fullskat_server.llm import Figure, LLMError, Thinking
-from helpers import AsgiStream, FakeLLM, bearer, chat_body, parse_sse, register, token_for
+from helpers import AsgiStream, FakeLLM, add_watch, bearer, chat_body, parse_sse, register, token_for
 
 
 async def sync(client: AsyncClient, token: str, since: int = 0) -> dict:
@@ -320,9 +320,7 @@ async def test_rate_limits_are_per_user_across_devices(tmp_path: Path) -> None:
     app.state.llm = FakeLLM()
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         phone = await register(client)
-        link = (await client.post("/v1/link/start", json={"device_id": "watch-1", "device_kind": "watch"})).json()
-        await client.post("/v1/link/claim", json={"code": link["code"]}, headers=bearer(phone["token"]))
-        watch = (await client.get("/v1/link/status", params={"link_id": link["link_id"]})).json()["token"]
+        watch = (await add_watch(client, phone["token"]))["token"]
         assert (await client.post("/v1/chat", json=chat_body(), headers=bearer(phone["token"]))).status_code == 200
         legacy = {"messages": [{"role": "user", "content": "hi"}]}
         assert (await client.post("/v1/chat", json=legacy, headers=bearer(watch))).status_code == 200

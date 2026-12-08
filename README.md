@@ -7,25 +7,24 @@ answer, with graphs and figures the model draws. Both show the same conversation
 the server you host, never directly between the devices. Several people can use one server, each with their
 own account.
 
-* **Phone app** (`phone/`): Kotlin, Jetpack Compose Material 3. Sign-up, dialogs, chat with images from the
-  gallery or the camera, voice input, figures, model settings, linking a watch, devices. Its release build carries
-  the watch app's APK and installs it on the watch over wireless debugging.
+* **Phone app** (`phone/`): Kotlin, Jetpack Compose Material 3. Choosing or installing the server, sign-up,
+  dialogs, chat with images from the gallery or the camera, voice input, figures, model settings, linking a watch,
+  devices, and for the server's owner its Codex LB accounts and AI gateway. Its release build carries the watch
+  app's APK and installs it on the watch over wireless debugging.
 * **Watch app** (`app/`): Kotlin, Jetpack Compose for Wear OS (Material 3). Target device: Galaxy Watch7
   (SM-L305F), Wear OS 6/7, `compileSdk 37`, `targetSdk 37`, `minSdk 33`.
 * **Shared core** (`core/`): the rich-text and figure renderer, the API client, the local copy of the account's
   dialogs (Room) with sync, chat, accounts and attachments; both apps are built on it.
-* **Server** (`server/`): Python, FastAPI, SQLite. Accounts, code linking, sync, live events, image attachments
+* **Server** (`server/`): Python, FastAPI, SQLite. Accounts, adding a watch, sync, live events, image attachments
   and the chat relay to the Claude API, OpenRouter, Kimi Code and OpenAI Responses gateways, any of them at
   once. See [`server/README.md`](server/README.md).
-* **Protocol** ([`docs/PROTOCOL.md`](docs/PROTOCOL.md)): v2, accounts, linking, sync, attachments, chat.
+* **Protocol** ([`docs/PROTOCOL.md`](docs/PROTOCOL.md)): v2, accounts, linking, sync, attachments, chat, admin.
 
 ## How it fits together
 
-1. Install the phone app; it puts the watch app on the watch (Settings → Install the watch app, see below).
-2. On the phone, sign up with the server passcode (the first person on a fresh server sets it). There is no name or profile: the app makes a random account id at install and never shows it.
-3. Open the watch app: it shows a 6-character code (letters and digits) that changes every 30 seconds, with a
-   countdown ring around the bezel. On the phone: Settings → Link a watch, type the code. Done: the watch is
-   part of your account.
+1. Install the phone app. On first launch it asks for the address of a server where FullSkat is installed. There is no built-in server. Or, below the line, **Install FullSkat on a VDS**: enter the machine's IP, username and password, and the phone installs the server over SSH itself (a systemd service with its own TLS certificate, which the app pins). It then offers to install [Codex LB](https://github.com/Soju06/codex-lb) next to it and to add ChatGPT accounts to it (device code or link).
+2. On the phone, sign up with the server passcode (the first person on a fresh server sets it, and becomes the server's owner). There is no name or profile: the app makes a random account id at install and never shows it.
+3. Put the watch app on the watch (Settings → Install the watch app, see below) and open it. On the phone, Settings → Link a watch: the phone finds the watch over the Wear OS data layer (Bluetooth, or Wi-Fi and the cloud when the watch is away), gets a token for it from the server and hands over the server address and the token. There is no code. Opening the watch app also asks the phone by itself. Afterwards the watch talks to the server on its own; the phone does not have to be near.
 4. Ask on either device. The server keeps the dialogs; the other device catches up when it opens and, while it
    is open, live (a question asked on the phone appears on the watch as it is being answered). Model, effort,
    web search and drawings are shared settings; vibration stays per device.
@@ -36,8 +35,10 @@ own account.
 | Feature | How |
 | --- | --- |
 | Account | Sign up with the server passcode; no name or profile (a hidden random id made at install names the account on the server). Settings lists the devices on your account with their last activity (unlink any of them) and has Sign out. Being unlinked from another device returns the app to sign-up. |
-| Install the watch app | Settings → Install the watch app puts the watch app bundled in the phone app on the watch over Wi-Fi, without a computer: the phone finds the watch's wireless debugging on the network (mDNS), pairs once with the 6-digit code from *Pair new device* (the watch remembers the phone's key and the phone remembers the watch, both in no-backup app storage; next time it connects by itself), shows the watch's name, model, Wear OS/Android version, processor and the FullSkat installed on it, streams the APK into the package manager with a progress bar when you tap Install, and then opens the app on the watch. A watch app signed with another key (e.g. a CI build with the debug key) can be replaced after a warning that the watch then has to be linked again. Android 17 asks for the local network ("Nearby devices") permission. Debug builds do not carry the watch app. |
-| Link a watch | Settings → Link a watch: six boxes for the code the watch shows (only the code alphabet is accepted, auto-advance, paste); wrong or expired codes and too many attempts are explained. |
+| Install the watch app | Settings → Install the watch app puts the watch app bundled in the phone app on the watch over Wi-Fi, without a computer: the phone finds the watch's wireless debugging on the network (mDNS), pairs once with the 6-digit code from *Pair new device* (the watch remembers the phone's key and the phone remembers the watch, both in no-backup app storage; next time it connects by itself), shows the watch's name, model, Wear OS/Android version, processor and the FullSkat installed on it, streams the APK into the package manager with a progress bar when you tap Install, and then opens the app on the watch. A watch app signed with another key (e.g. a CI build with the debug key) can be replaced after a warning that the watch then has to be linked again. The watch app has the phone app's package name (`com.fullskat.phone`), which the Wear OS data layer requires; an old `com.fullskat.watch` install is removed after the new one is in place. Android 17 asks for the local network ("Nearby devices") permission. Debug builds do not carry the watch app. |
+| Server | First launch: the server's address (HTTPS; a self-signed certificate is shown as a fingerprint to compare and is pinned once trusted), or Install FullSkat on a VDS (IP, username, password; root or sudo). The installer streams each step (packages, server, certificate, service) and can then install Codex LB on the same machine. Sign-up has *Change server*. |
+| Link a watch | Settings → Link a watch: no code. The phone offers the link to every reachable watch with FullSkat (Wear OS data layer), each one asks back, and the phone adds it to the account (`POST /v1/devices`) and sends it the server and its token. No watch found, being signed out and an unreachable server are explained. |
+| Server owner | The account that set up the server (the first to sign up) gets Settings → Server. **Codex LB accounts** lists the ChatGPT accounts of the server's own Codex LB with plan, status and the 5-hour and weekly limits (share left, when each resets), adds accounts by device code or by link (paste the address the browser fails to open), and pauses, resumes or removes them. **AI gateway** points the server at any OpenAI-compatible endpoint, such as a Codex LB on another machine, which the app does not manage. |
 | Dialogs | The account's dialogs, newest first, with a one-line preview (formulas as Unicode, drawings and code as `[drawing]`/`[code]`); new dialog button, pull to refresh, swipe to delete, long press to rename or delete. Live updates while the app is open. |
 | Chat | Your questions on the right with their photos; answers rendered like on the watch (Markdown, LaTeX, highlighted code, animated figures), with the collapsible reasoning summary and web sources (tap opens the browser, long press copies). A question that did not reach the server says so and can be resent; failed answers show the reason; usage limits show when to try again. Answers keep running if you leave the chat; Stop ends them. |
 | Photos | Attach up to 4 images per question from the photo picker or the camera (plain Android capture); they are scaled to 1568 px before upload, shown as chips with progress, and sent to the model as images. Images shared from other apps open a new dialog with them attached. Tap a photo for a full-screen view with pinch zoom. |
@@ -57,7 +58,7 @@ own account.
 | Default assistant | `VoiceInteractionService` + `RecognitionService`. Choose FullSkat in *Settings → Apps → Default apps → Digital assistant app* (or Settings → Set as assistant inside the app). The assist gesture opens a fresh dialog and starts listening at once. |
 | Tile | Swipe-left tile with a big amber mic and today's dialog count. |
 | Complication | Round watch-face widget showing only a mic icon (monochromatic or small image) that starts a new dialog. |
-| Linking | The app is fixed to `https://skat.arbuz.lol` (there is no address field). It shows a 6-character code (from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`) that changes every 30 seconds, with a ring around the bezel running down; enter it in the phone app. The token is kept AES-GCM encrypted with an Android Keystore key. Settings → Unlink this watch ends it (or unlink it from the phone). |
+| Linking | No code and no address field: the watch asks FullSkat on the phone over the Wear OS data layer (Bluetooth, or Wi-Fi and the cloud), and the phone sends the server address (with its certificate pin) and a token made for this watch. It asks again every 15 s while no phone answers. The token is kept AES-GCM encrypted with an Android Keystore key. Settings → Unlink this watch ends it (or unlink it from the phone). |
 | Models | Settings → Model (shared with the phone): Claude Haiku 5.5 (default), Sonnet 5.5, Opus 5.5, Fable 5.1, and configured OpenRouter, Kimi Code and OpenAI gateway models (GPT-6.1 Terra, GPT-6 Luna, GPT-6.2 Sol, GPT-6.2 Astra). The list comes from the server and is grouped by provider (collapsed by default, each with a ring showing its budget left); it shows providers whose probes pass. Server-side additions need no watch reinstall. |
 | Web search | The assistant searches the web on its own for news, weather, prices and other fresh facts (server setting `WEB_SEARCH`). An answer that used the web gets a collapsed "Sources (n)" row under it (Claude, OpenRouter and OpenAI models report them); expanded, it lists each page's site and title, and a tap opens the page in the paired phone's browser (or a browser on the watch, if there is one). |
 | Languages | Speech recognition is Russian-only. The assistant answers in the language the text is in. UI is localized in English and Russian. |

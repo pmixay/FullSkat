@@ -5,14 +5,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.fullskat.core.account.AccountRepository
+import com.fullskat.core.link.WatchLink
 import com.fullskat.core.net.ApiException
 import com.fullskat.core.net.Device
 import com.fullskat.core.net.Prefs
 import com.fullskat.core.session.SessionState
 import com.fullskat.phone.PhoneContainer
-import com.fullskat.phone.ui.filterLinkCode
+import com.fullskat.phone.wear.LinkEvent
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -23,6 +25,8 @@ class SettingsViewModel(private val app: PhoneContainer) : ViewModel() {
     private val core = app.core
     val session: StateFlow<SessionState?> = core.session.state.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    /** The server's address as the user chose it, without the scheme. */
+    val serverAddress: String get() = core.api.endpoint?.url?.removePrefix("https://").orEmpty()
 
     /** Asks the server again for models, providers and usage (the rings go stale). */
     fun refresh() = viewModelScope.launch { core.account.refresh() }
@@ -48,64 +52,58 @@ class SettingsViewModel(private val app: PhoneContainer) : ViewModel() {
     fun signOut() = viewModelScope.launch { core.account.signOut() }
 }
 
-/** The link-a-watch screen: the code being typed and what the server said about it. */
+/** The link-the-watch screen: no code, the phone finds its watch over the data layer and sends it a session. */
 sealed interface LinkState {
-    data object Entering : LinkState
-    data object Claiming : LinkState
-    data class Linked(val device: Device) : LinkState
-    data object WrongCode : LinkState
-    data class Locked(val retryAfterSec: Int) : LinkState
-    data object Offline : LinkState
-    data class Failed(val message: String) : LinkState
+    data object Searching : LinkState
+
+    /** No reachable watch has the FullSkat app (not installed, Bluetooth off, or no Wear OS app on the phone). */
+    data object NoWatch : LinkState
+
+    /** The watch was told; waiting for it to ask and take its session. */
+    data class Waiting(val watchName: String = "") : LinkState
+    data class Linked(val name: String) : LinkState
+
+    /** [code] is one of WatchLink.Errors. */
+    data class Failed(val code: String, val message: String = "") : LinkState
 }
 
 class LinkViewModel(private val app: PhoneContainer) : ViewModel() {
-    var code by mutableStateOf("")
+    var state by mutableStateOf<LinkState>(LinkState.Searching)
         private set
-    var state by mutableStateOf<LinkState>(LinkState.Entering)
-        private set
+    private var attempt: Job? = null
 
-    /** Typed or pasted text: kept to the code alphabet; the sixth character sends it. */
-    fun onCode(raw: String) {
-        if (state == LinkState.Claiming || state is LinkState.Linked) return
-        val next = filterLinkCode(raw)
-        if (next == code) return
-        code = next
-        if (state != LinkState.Entering) state = LinkState.Entering
-        if (code.length == AccountRepository.CODE_LENGTH) claim()
+    init {
+        viewModelScope.launch {
+            app.watchLinker.events.collect { e ->
+                state = when (e) {
+                    is LinkEvent.Linking -> LinkState.Waiting(e.nodeName)
+                    is LinkEvent.Linked -> LinkState.Linked(e.name)
+                    is LinkEvent.Failed -> LinkState.Failed(e.code, e.message)
+                }
+                if (e !is LinkEvent.Linking) attempt?.cancel()
+            }
+        }
+        link()
     }
 
-    fun claim() {
-        if (code.length != AccountRepository.CODE_LENGTH || state == LinkState.Claiming) return
-        state = LinkState.Claiming
-        viewModelScope.launch {
-            state = try {
-                LinkState.Linked(app.core.account.claim(code))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: ApiException.NotFound) {
-                LinkState.WrongCode
-            } catch (e: ApiException.Locked) {
-                LinkState.Locked(e.retryAfterSec)
-            } catch (e: ApiException.RateLimited) {
-                LinkState.Locked(e.retryAfterSec)
-            } catch (e: ApiException.Network) {
-                LinkState.Offline
-            } catch (e: ApiException) {
-                LinkState.Failed(e.message.orEmpty())
+    /** Offers the link to every reachable watch, then waits up to a minute for one to take it. */
+    fun link() {
+        attempt?.cancel()
+        state = LinkState.Searching
+        attempt = viewModelScope.launch {
+            val told = app.watchLinker.offer()
+            if (told == 0) {
+                state = LinkState.NoWatch
+                return@launch
             }
-            if (state !is LinkState.Linked) code = ""
+            if (state == LinkState.Searching) state = LinkState.Waiting()
+            delay(60_000)
+            if (state is LinkState.Waiting) state = LinkState.Failed(WatchLink.Errors.OFFLINE)
         }
     }
 
-    /** Link another device. */
-    fun again() {
-        code = ""
-        state = LinkState.Entering
-    }
-
-    internal fun show(code: String, state: LinkState) {
-        this.code = code
+    internal fun show(state: LinkState) {
+        attempt?.cancel()
         this.state = state
     }
 }
