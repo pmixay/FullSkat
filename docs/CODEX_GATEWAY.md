@@ -1,5 +1,10 @@
 # Codex LB on this machine
 
+The phone app installs this layout itself (first launch → Install FullSkat on a VDS → Install Codex LB; the
+scripts are in `phone/src/main/assets/setup/`), sets `CODEX_LB_URL=http://127.0.0.1:2455` so the server
+manages it, and lets the server's owner add and watch accounts from Settings → Codex LB accounts. The notes
+below describe a hand-made installation of the same shape.
+
 Codex LB 1.24.0 runs as `codex-lb.service`, using its own Python 3.13 environment in
 `/opt/codex-lb/venv`. It listens only on `127.0.0.1:2455`. The account imported from this machine's
 Codex login, encrypted credentials, database, and model catalog live in `/var/lib/codex-lb`, owned by
@@ -30,7 +35,7 @@ After editing the server environment:
 
 ```sh
 systemctl restart fullskat
-curl --retry 10 --retry-all-errors --retry-delay 1 -fsS https://skat.arbuz.lol/healthz
+curl --retry 10 --retry-all-errors --retry-delay 1 -fsS https://<your server>/healthz
 ```
 
 To restart both services:

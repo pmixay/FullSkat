@@ -29,7 +29,8 @@ import com.fullskat.watch.ui.AppViewModel
 import com.fullskat.watch.ui.chat.ChatScreen
 import com.fullskat.watch.ui.dialogs.DialogsScreen
 import com.fullskat.watch.ui.link.LinkContent
-import com.fullskat.core.account.LinkState
+import com.fullskat.core.link.WatchLink
+import com.fullskat.watch.link.PhoneLinkState
 import com.fullskat.core.net.Device
 import com.fullskat.core.net.ModelInfo
 import com.fullskat.core.net.Prefs
@@ -183,17 +184,13 @@ class ScreenshotTest {
         "d4"
     }
 
-    @Test fun link_code() = shot("01_link_code") { LinkContent(LinkState.Code("K7Q2ZP", 23, 30), left = 23f / 30f, secondsLeft = 23) }
+    @Test fun link_waiting() = shot("01_link_waiting") { LinkContent(PhoneLinkState.Waiting) }
 
-    @Test fun link_code_ending() = shot("02_link_code_ending") { LinkContent(LinkState.Code("XA3M9Q", 4, 30), left = 4f / 30f, secondsLeft = 4) }
+    @Test fun link_linking() = shot("02_link_linking") { LinkContent(PhoneLinkState.Linking) }
 
-    @Test fun link_connecting() = shot("03_link_connecting") { LinkContent(null, left = 0f, secondsLeft = 0) }
+    @Test fun link_signed_out() = shot("03_link_signed_out") { LinkContent(PhoneLinkState.Failed(WatchLink.Errors.SIGNED_OUT)) }
 
-    @Test fun link_offline() = shot("03b_link_offline") { LinkContent(LinkState.Offline, left = 0f, secondsLeft = 0) }
-
-    @Test fun link_done() = shot("04_link_done") {
-        LinkContent(LinkState.Linked(Session("t", "FullSkat", User("u1", "Миша"), Device("w1", "watch", "Galaxy Watch7"), ModelInfo())), left = 1f, secondsLeft = 0)
-    }
+    @Test fun link_done() = shot("04_link_done") { LinkContent(PhoneLinkState.Linked) }
 
     @Test fun chat_with_photo() {
         val id = runBlocking {

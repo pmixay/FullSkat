@@ -7,7 +7,7 @@ from httpx import ASGITransport, AsyncClient
 
 from fullskat_server.app import create_app
 from fullskat_server.config import Settings
-from helpers import REGISTER, FakeClock, FakeLLM, bearer, register, token_for
+from helpers import FakeClock, FakeLLM, REGISTER, add_watch, bearer, register, token_for
 
 
 async def test_first_registration_sets_the_passcode(client: AsyncClient) -> None:
@@ -117,10 +117,7 @@ async def test_me_and_rename(client: AsyncClient) -> None:
 
 async def test_devices_list_and_unlink(client: AsyncClient) -> None:
     phone = await register(client)
-    link = (await client.post("/v1/link/start", json={"device_id": "watch-1", "device_name": "Watch"})).json()
-    assert (await client.post("/v1/link/claim", json={"code": link["code"]}, headers=bearer(phone["token"]))).status_code == 200
-    watch = (await client.get(f"/v1/link/status?link_id={link['link_id']}")).json()
-    assert watch["status"] == "linked"
+    watch = await add_watch(client, phone["token"])
 
     listed = (await client.get("/v1/devices", headers=bearer(phone["token"]))).json()["devices"]
     assert [(d["id"], d["kind"], d["current"]) for d in listed] == [("phone-1", "phone", True), ("watch-1", "watch", False)]

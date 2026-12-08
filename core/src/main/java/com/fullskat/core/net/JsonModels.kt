@@ -61,7 +61,7 @@ object JsonModels {
         }.toList()
     }
 
-    private fun usageWindows(all: JSONArray?): List<UsageWindow> {
+    internal fun usageWindows(all: JSONArray?): List<UsageWindow> {
         if (all == null) return emptyList()
         return (0 until all.length()).mapNotNull { i ->
             val o = all.optJSONObject(i) ?: return@mapNotNull null
@@ -83,6 +83,41 @@ object JsonModels {
         device = o.optJSONObject("device")?.let(::device) ?: Device("", DeviceKind.OTHER, ""),
         info = modelInfo(o),
         firstSetup = o.optBoolean("first_setup", firstSetupDefault),
+        owner = o.optBoolean("owner", false),
+    )
+
+    fun gateway(o: JSONObject): Gateway {
+        val provider = o.optJSONObject("provider")
+        return Gateway(
+            source = o.optString("source", "none"),
+            baseUrl = o.optString("base_url"),
+            hasKey = o.optBoolean("has_key"),
+            models = o.optString("models"),
+            managed = o.optBoolean("managed"),
+            providerOk = provider?.optBoolean("ok"),
+            providerReason = provider?.optString("reason").orEmpty(),
+        )
+    }
+
+    fun codexAccount(o: JSONObject) = CodexAccount(
+        id = o.optString("id"),
+        email = o.optString("email"),
+        name = o.optString("name"),
+        plan = o.optString("plan"),
+        status = o.optString("status", "active"),
+        reason = o.optString("reason"),
+        windows = usageWindows(o.optJSONArray("windows")),
+        requests = o.optInt("requests"),
+    )
+
+    fun codexSignIn(o: JSONObject) = CodexSignIn(
+        flowId = o.optString("flow_id"),
+        method = o.optString("method", "device"),
+        verificationUrl = o.optString("verification_url"),
+        userCode = o.optString("user_code"),
+        authorizationUrl = o.optString("authorization_url"),
+        expiresIn = o.optInt("expires_in"),
+        interval = o.optInt("interval", 5).coerceAtLeast(2),
     )
 
     fun prefs(o: JSONObject?): Prefs {

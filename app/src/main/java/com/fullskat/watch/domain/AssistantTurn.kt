@@ -4,16 +4,16 @@ import android.content.Context
 import android.os.VibrationEffect
 import android.os.VibratorManager
 import android.util.Log
-import com.fullskat.watch.audio.AudioCapture
-import com.fullskat.watch.audio.EndpointDetector
-import com.fullskat.watch.audio.untilEndpoint
+import com.fullskat.core.audio.AudioCapture
+import com.fullskat.core.audio.EndpointDetector
+import com.fullskat.core.audio.untilEndpoint
 import com.fullskat.core.FullSkatCore
 import com.fullskat.core.chat.ChatOptions
 import com.fullskat.core.chat.ChatProgress
 import com.fullskat.core.net.ApiException
 import com.fullskat.watch.data.prefs.SettingsRepository
-import com.fullskat.watch.speech.ListenEvent
-import com.fullskat.watch.speech.LocalSpeech
+import com.fullskat.core.speech.ListenEvent
+import com.fullskat.core.speech.LocalSpeech
 import com.fullskat.watch.tile.FullSkatTileService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -216,7 +216,7 @@ class AssistantTurn(
     private fun ApiException.kind(): ErrorKind = when (this) {
         is ApiException.Network -> ErrorKind.NO_CONNECTION
         is ApiException.Unauthorized, is ApiException.WrongPasscode -> ErrorKind.UNAUTHORIZED
-        is ApiException.NotFound -> ErrorKind.SERVER
+        is ApiException.NotFound, is ApiException.Forbidden -> ErrorKind.SERVER
         is ApiException.Locked -> ErrorKind.RATE_LIMITED
         is ApiException.RateLimited -> if (code == "daily_limit") ErrorKind.DAILY_LIMIT else ErrorKind.RATE_LIMITED
         is ApiException.Server -> when (code) {

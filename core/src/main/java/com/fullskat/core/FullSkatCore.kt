@@ -14,14 +14,22 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 
 /**
- * Everything both apps share, wired once per process: the API client, the local copy of the account's data,
- * sync and live events, chat, attachments and the account itself. [kind] is the device kind this app
- * registers as ("phone", "watch").
+ * Everything both apps share, wired once per process: the server this install uses, the API client, the local copy
+ * of the account's data, sync and live events, chat, attachments and the account itself. [kind] is the device kind
+ * this app registers as ("phone", "watch").
  */
-class FullSkatCore(context: Context, baseUrl: String, kind: String, dbName: String = "fullskat-sync.db") {
+class FullSkatCore(context: Context, kind: String, dbName: String = "fullskat-sync.db") {
     private val appContext = context.applicationContext
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    val api = ApiClient(baseUrl)
+    val server = ServerConfigStore(appContext)
+    val api = ApiClient(server.load())
+
+    /** Makes [endpoint] the server of this install (kept across restarts); null forgets it. */
+    fun useServer(endpoint: ServerEndpoint?) {
+        server.save(endpoint)
+        api.setEndpoint(endpoint)
+    }
+
     val db: CoreDatabase by lazy { CoreDatabase.build(appContext, dbName) }
     val session = SessionStore(appContext, kind)
     val sync: SyncEngine by lazy { SyncEngine(api, db, session) }

@@ -1,4 +1,5 @@
-// The phone app: sign-up, chat by text, voice and images, models and settings, linking the watch. Everything
+// The phone app: choosing or installing the server, sign-up, chat by text, voice and images, models and settings,
+// linking the watch, the server owner's settings (gateway, Codex LB accounts). Everything
 // it shares with the watch (API client, synced dialogs, chat, renderer) lives in :core.
 import javax.inject.Inject
 
@@ -35,6 +36,49 @@ val bundleWatchApk = tasks.register<BundleWatchApk>("bundleWatchApk") {
     apkDir.set(rootProject.layout.projectDirectory.dir("app/build/outputs/apk/release"))
 }
 
+// The server travels inside the phone app too: its installer (first launch -> Install FullSkat on a VDS) uploads the
+// asset fullskat-server.tar.gz, made from this repository's server/ (code and pyproject only), and installs it there.
+val bundleServer = tasks.register<Tar>("bundleServer") {
+    compression = Compression.GZIP
+    archiveFileName.set("fullskat-server.tar.gz")
+    destinationDirectory.set(layout.buildDirectory.dir("generated/serverAssets"))
+    from(rootProject.layout.projectDirectory.dir("server")) {
+        include("pyproject.toml", "README.md", "fullskat_server/**")
+        exclude("**/__pycache__/**", "**/*.pyc")
+    }
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+}
+
+// FullSkat Lite for Xiaomi (Redmi Watch 6, HyperOS/Vela) travels inside the phone app too, as the asset
+// watch/fullskat-lite.rpk. CI builds it from vela/ (npm ci && npm run build) before Gradle; a build without
+// vela/dist (a plain local build) simply carries no rpk, and the Xiaomi installer says so.
+abstract class BundleLiteRpk : DefaultTask() {
+    @get:InputFiles @get:PathSensitive(PathSensitivity.NAME_ONLY) abstract val rpks: ConfigurableFileCollection
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+    @get:Inject abstract val fileSystem: FileSystemOperations
+
+    @TaskAction
+    fun bundle() {
+        val found = rpks.files.filter { it.isFile }
+        check(found.size <= 1) { "Expected at most one rpk in vela/dist, found ${found.map { it.name }}" }
+        fileSystem.sync {
+            found.firstOrNull()?.let { rpk ->
+                from(rpk) {
+                    into("watch")
+                    rename { "fullskat-lite.rpk" }
+                }
+            }
+            into(outputDir)
+        }
+    }
+}
+
+val bundleLiteRpk = tasks.register<BundleLiteRpk>("bundleLiteRpk") {
+    rpks.from(rootProject.layout.projectDirectory.dir("vela/dist").asFileTree.matching { include("*.rpk") })
+    outputDir.set(layout.buildDirectory.dir("generated/liteAssets"))
+}
+
 // Release signing: uses a keystore from environment variables (CI secrets) when present,
 // otherwise falls back to the debug keystore so every build produces an installable APK.
 val releaseKeystore = System.getenv("FULLSKAT_KEYSTORE_FILE")?.let { file(it) }?.takeIf { it.exists() }
@@ -45,7 +89,7 @@ android {
 
     defaultConfig {
         applicationId = "com.fullskat.phone"
-        minSdk = 29
+        minSdk = 31
         targetSdk = 37
         versionCode = (System.getenv("FULLSKAT_VERSION_CODE") ?: "1").toInt()
         versionName = System.getenv("FULLSKAT_VERSION_NAME") ?: "1.0.0"
@@ -98,17 +142,17 @@ android {
             isIncludeAndroidResources = true
             all {
                 // ./gradlew :phone:testDebugUnitTest -Pscreenshots renders the screens to phone/build/screenshots (see PhoneScreenshotTest).
+                // Robolectric (screenshots, and the tests of plain Android screens) reaches into JDK internals (Java 17+).
+                it.jvmArgs(
+                    "--add-exports=java.base/jdk.internal.access=ALL-UNNAMED",
+                    "--add-opens=java.base/java.lang=ALL-UNNAMED",
+                    "--add-opens=java.base/java.io=ALL-UNNAMED",
+                    "--add-opens=java.base/java.util=ALL-UNNAMED",
+                )
                 if (providers.gradleProperty("screenshots").isPresent) {
                     it.systemProperty("fullskat.screenshots", "true")
                     it.systemProperty("roborazzi.test.record", "true")
                     it.maxHeapSize = "3g"
-                    // Robolectric's native-graphics runtime reaches into JDK internals (Java 17+).
-                    it.jvmArgs(
-                        "--add-exports=java.base/jdk.internal.access=ALL-UNNAMED",
-                        "--add-opens=java.base/java.lang=ALL-UNNAMED",
-                        "--add-opens=java.base/java.io=ALL-UNNAMED",
-                        "--add-opens=java.base/java.util=ALL-UNNAMED",
-                    )
                 }
             }
         }
@@ -132,6 +176,10 @@ configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configu
 androidComponents {
     onVariants(selector().withBuildType("release")) { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(bundleWatchApk, BundleWatchApk::outputDir)
+        variant.sources.assets?.addGeneratedSourceDirectory(bundleLiteRpk, BundleLiteRpk::outputDir)
+    }
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(bundleServer) { it.destinationDirectory }
     }
 }
 
@@ -162,9 +210,15 @@ dependencies {
     implementation(libs.libadb.android)
     implementation(libs.conscrypt.android)
     implementation(libs.bouncycastle.pkix)
+    // Linking the watch over the Wear OS data layer (Bluetooth, or Wi-Fi and the cloud when the watch is away).
+    implementation(libs.play.services.wearable)
+    implementation(libs.kotlinx.coroutines.play.services)
+    // Installing the server on a VDS over SSH (password login), first launch.
+    implementation(libs.jsch)
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation(libs.junit)
+    testImplementation("com.squareup.okhttp3:mockwebserver:${libs.versions.okhttp.get()}")
     testImplementation("org.json:json:20260814") // the real org.json for JVM tests (android.jar only has stubs)
     testImplementation("org.robolectric:robolectric:4.17")
     testImplementation("androidx.test:core:1.8.0-alpha01")

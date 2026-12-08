@@ -1,6 +1,5 @@
 package com.fullskat.phone.ui
 
-import com.fullskat.core.account.AccountRepository
 import com.fullskat.core.net.ModelInfo
 import com.fullskat.core.net.UsageWindow
 
@@ -63,10 +62,6 @@ fun modelDisplayName(id: String): String {
     return listOf(familyName, version.joinToString(".")).filter { it.isNotEmpty() }.joinToString(" ")
 }
 
-/** What the user typed as a link code: upper case, only characters of the server's code alphabet, at most 6. */
-fun filterLinkCode(raw: String): String =
-    raw.uppercase().filter { it in AccountRepository.CODE_ALPHABET }.take(AccountRepository.CODE_LENGTH)
-
 /**
  * A message as one line for the dialog list: figures and code as short labels, Markdown marks dropped, formulas
  * in readable Unicode ("$\pi r^2 \approx 28{,}27$" -> "π r² ≈ 28,27").
@@ -78,6 +73,20 @@ fun previewText(content: String, figureLabel: String, codeLabel: String): String
     s = LINE_MARKS.replace(s, "")
     s = MARKS.replace(s, "")
     return s.replace(SPACE, " ").trim()
+}
+
+/**
+ * An answer as plain text for a small screen without a renderer (FullSkat Lite on Xiaomi watches): like
+ * [previewText] but keeping line breaks (at most one empty line in a row), cut to [max] characters.
+ */
+fun plainText(content: String, figureLabel: String, codeLabel: String, max: Int = Int.MAX_VALUE): String {
+    var s = FENCE.replace(content) { m -> if (m.groupValues[1].equals("figure", ignoreCase = true)) "[$figureLabel]" else "[$codeLabel]" }
+    s = MATH.replace(s) { m -> plainMath(m.groupValues.drop(1).first { it.isNotEmpty() }) }
+    s = LINK.replace(s, "$1")
+    s = LINE_MARKS.replace(s, "")
+    s = MARKS.replace(s, "")
+    s = s.replace(H_SPACE, " ").replace(BLANK_LINES, "\n\n").trim()
+    return if (s.length <= max) s else s.take(max - 1).trimEnd() + "…"
 }
 
 /** LaTeX as plain text: symbols as Unicode, fractions as a/b, squares and cubes as superscripts, formatting dropped. */
@@ -100,6 +109,8 @@ private val LINK = Regex("\\[([^\\]]*)\\]\\([^)]*\\)")
 private val LINE_MARKS = Regex("^[ \\t]*(#{1,6}|>|[-*+](?= ))[ \\t]*", RegexOption.MULTILINE)
 private val MARKS = Regex("(\\*\\*|__|[*`~])")
 private val SPACE = Regex("\\s+")
+private val H_SPACE = Regex("[ \\t]+")
+private val BLANK_LINES = Regex("\\s*\\n\\s*\\n\\s*")
 
 private val LATEX_SYMBOLS = mapOf(
     "pi" to "π", "approx" to "≈", "cdot" to "·", "times" to "×", "div" to "÷", "pm" to "±", "mp" to "∓",

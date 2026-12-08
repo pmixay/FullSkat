@@ -1,18 +1,15 @@
-"""Sign-up, the session, devices and linking a new device with a code."""
+"""Sign-up, the session and devices (a signed-in phone adds its watch)."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
-import time
-from contextlib import suppress
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from .. import linking
 from ..api import (
     PASSCODE_RE,
     ApiError,
@@ -46,16 +43,12 @@ class RegisterRequest(BaseModel):
     device_kind: DeviceKind = "phone"
 
 
-class LinkStartRequest(BaseModel):
+class AddDeviceRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     device_id: str = Field(min_length=1, max_length=128)
     device_name: str = Field(default="", max_length=128)
     device_kind: DeviceKind = "watch"
-
-
-class ClaimRequest(BaseModel):
-    code: str = Field(max_length=32)
 
 
 class RenameRequest(BaseModel):
@@ -72,7 +65,7 @@ async def healthz(request: Request) -> dict[str, Any]:
 
 @router.post("/v1/pair")
 async def pair() -> None:
-    raise ApiError(410, "gone", "pairing was replaced by accounts: link this device with a code (POST /v1/link/start)")
+    raise ApiError(410, "gone", "pairing was replaced by accounts: the phone app adds its watch (POST /v1/devices)")
 
 
 # ---- sign-up ----------------------------------------------------------------------
@@ -120,6 +113,7 @@ async def register(request: Request) -> JSONResponse:
     payload = {
         "token": token,
         "first_setup": first_setup,
+        "owner": await state.store.owner_id() == user["id"],
         "server_name": settings.server_name,
         "user": user_json(user),
         "device": device_json(device, device["id"]),
@@ -135,6 +129,7 @@ async def register(request: Request) -> JSONResponse:
 async def me(request: Request, auth: Auth = Depends(require_auth)) -> dict[str, Any]:
     settings = request.app.state.settings
     return {
+        "owner": await request.app.state.store.owner_id() == auth.user_id,
         "user": user_json(auth.user),
         "device": device_json(auth.device, auth.device_id),
         "server_name": settings.server_name,
@@ -165,82 +160,43 @@ async def unlink(device_id: str, request: Request, auth: Auth = Depends(require_
     return Response(status_code=204)
 
 
-# ---- linking with a code ------------------------------------------------------------
+# ---- adding a device (linking a watch) -----------------------------------------------
+
+
+@router.post("/v1/devices")
+async def add_device(request: Request, auth: Auth = Depends(require_auth)) -> JSONResponse:
+    """A signed-in device adds another one to its account and gets that device's token, which it hands over
+    itself (the phone sends it to its watch over the Wear OS data layer). The new device then talks to the
+    server on its own."""
+    state = request.app.state
+    decision = state.device_add_limiter.check("device_add", auth.user_id)
+    if not decision.allowed:
+        raise rate_limited(decision)
+    body = validate(AddDeviceRequest, await read_json(request))
+    if body.device_id == auth.device_id:
+        raise ApiError(400, "invalid_request", "a device cannot add itself")
+    token = generate_token()
+    user, device, created = await state.store.add_device(
+        auth.user_id, body.device_id, body.device_name, body.device_kind, token_hash(token)
+    )
+    if not created:
+        state.hub.revoke_device(device["id"])  # its old token no longer works
+    log.info("User %s added device %s (%s), new=%s", user["id"], device["id"], device["kind"], created)
+    payload = {
+        "token": token,
+        "server_name": state.settings.server_name,
+        "user": user_json(user),
+        "device": device_json(device, device["id"]),
+        **await model_info(request.app),
+    }
+    return JSONResponse(payload, status_code=201 if created else 200)
+
+
+# ---- the retired code linking ---------------------------------------------------------
 
 
 @router.post("/v1/link/start")
-async def link_start(request: Request) -> dict[str, Any]:
-    state = request.app.state
-    decision = state.link_start_limiter.check("link_start", client_ip(request, state.settings))
-    if not decision.allowed:
-        raise rate_limited(decision)
-    body = validate(LinkStartRequest, await read_json(request))
-    link_id = generate_token()
-    code, t = await state.store.create_link(token_hash(link_id), body.device_id, body.device_name, body.device_kind)
-    return {"link_id": link_id, "code": code, "expires_in": linking.expires_in(t), "period": linking.PERIOD}
-
-
-def _pending(code: str, t: float) -> dict[str, Any]:
-    return {"status": "pending", "code": code, "expires_in": linking.expires_in(t), "period": linking.PERIOD}
-
-
 @router.get("/v1/link/status")
-async def link_status(request: Request, link_id: str = "", wait: int = 0) -> dict[str, Any]:
-    """Long-poll: answers at once when the device has not heard the current code yet or the link was claimed,
-    else when the code rotates, the link is claimed, or `wait` seconds pass."""
-    state = request.app.state
-    expired = ApiError(404, "link_expired", "the link expired; start over")
-    if not link_id or len(link_id) > 256:
-        raise expired
-    key = token_hash(link_id)
-    deadline = time.monotonic() + max(0, min(wait, linking.MAX_WAIT))
-    while True:
-        woken = state.link_waiters.add(key)  # before reading the link, so a claim in between is not missed
-        try:
-            link = await state.store.poll_link(key)
-            if link is None:
-                raise expired
-            if link.claimed:
-                info = await model_info(request.app)  # before the token exists: it is delivered only once
-                token = generate_token()
-                delivered = await state.store.deliver_link(key, token_hash(token))
-                if delivered is None:
-                    raise expired
-                user, device = delivered
-                log.info("Linked device %s (%s) to user %s", device["id"], device["kind"], user["id"])
-                return {
-                    "status": "linked",
-                    "token": token,
-                    "server_name": state.settings.server_name,
-                    "user": user_json(user),
-                    "device": device_json(device, device["id"]),
-                    **info,
-                }
-            remaining = deadline - time.monotonic()
-            if link.sent_window < link.window or remaining <= 0:
-                await state.store.mark_link_sent(key, link.window)
-                return _pending(link.code, link.t)
-            until_rotation = (link.window + 1) * linking.PERIOD - link.t
-            with suppress(TimeoutError):
-                await asyncio.wait_for(woken.wait(), timeout=min(remaining, max(until_rotation, 0.01)))
-        finally:
-            state.link_waiters.discard(key, woken)
-
-
 @router.post("/v1/link/claim")
-async def link_claim(request: Request, auth: Auth = Depends(require_auth)) -> dict[str, Any]:
-    state = request.app.state
-    limiter = state.claim_limiter
-    decision = limiter.check(auth.user_id)
-    if not decision.allowed:
-        raise rate_limited(decision)
-    body = validate(ClaimRequest, await read_json(request))
-    code = linking.normalize_code(body.code)
-    claimed = await state.store.claim_link(auth.user_id, code, auth.device_id) if linking.is_code(code) else None
-    if claimed is None:
-        limiter.record_failure(auth.user_id)
-        raise ApiError(404, "invalid_code", "wrong or expired code")
-    limiter.record_success(auth.user_id)
-    state.hub.revoke_device(claimed.device["id"])  # a known device loses its old token
-    state.link_waiters.notify(claimed.link_key)
-    return {"device": device_json(claimed.device)}
+async def link_gone() -> None:
+    raise ApiError(410, "gone", "code linking was replaced: the phone app adds its watch (POST /v1/devices)")

@@ -18,19 +18,19 @@ from helpers import REGISTER, FakeLLM, bearer, chat_body, parse_sse
 
 def test_schema_is_created_with_wal_and_foreign_keys(tmp_path: Path) -> None:
     store = Store(tmp_path / "fullskat.db")
-    assert store.db.schema_version == SCHEMA_VERSION == 1
+    assert store.db.schema_version == SCHEMA_VERSION == 2
     with store.db.read() as con:
         assert con.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
         assert con.execute("PRAGMA foreign_keys").fetchone()[0] == 1
         tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-    assert {"schema_version", "users", "devices", "passcode", "links", "link_codes", "dialogs", "messages",
+    assert {"schema_version", "users", "devices", "passcode", "dialogs", "messages",
             "attachments", "message_attachments", "prefs", "server_meta"} <= tables
-    secret = store._secret
+    assert not {"links", "link_codes"} & tables  # code linking is gone
     store.close()
-    reopened = Store(tmp_path / "fullskat.db")  # migrations run once; the link secret is kept
-    assert reopened.db.schema_version == 1 and reopened._secret == secret
+    reopened = Store(tmp_path / "fullskat.db")  # migrations run once
+    assert reopened.db.schema_version == 2
     with reopened.db.read() as con:
-        assert con.execute("SELECT COUNT(*) FROM schema_version").fetchone()[0] == 1
+        assert con.execute("SELECT COUNT(*) FROM schema_version").fetchone()[0] == SCHEMA_VERSION
     reopened.close()
 
 

@@ -85,6 +85,12 @@ MIGRATIONS: list[list[str]] = [
             user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
             data TEXT NOT NULL, updated_at INTEGER NOT NULL, seq INTEGER NOT NULL)""",
     ],
+    # Code linking is gone: the phone adds its watch itself (POST /v1/devices) and hands it the token.
+    [
+        "DROP TABLE link_codes",
+        "DROP TABLE links",
+        "DELETE FROM devices WHERE token_hash IS NULL",
+    ],
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

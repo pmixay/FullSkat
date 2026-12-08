@@ -10,7 +10,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.fullskat.core.FullSkatCore
-import com.fullskat.core.ServerEndpoint
+import com.fullskat.phone.wear.WatchLinker
 import com.fullskat.core.net.DeviceKind
 import com.fullskat.phone.chat.ChatTurns
 import kotlinx.coroutines.Dispatchers
@@ -27,8 +27,13 @@ data class SharedDraft(val dialogId: String, val text: String, val images: List<
 /** Hand-rolled dependency container: the core (API, synced dialogs, chat, account) plus what only the phone has. */
 class PhoneContainer(context: Context) {
     val appContext: Context = context.applicationContext
-    val core = FullSkatCore(appContext, ServerEndpoint.URL, DeviceKind.PHONE)
+    val core = FullSkatCore(appContext, DeviceKind.PHONE)
     val turns = ChatTurns(core)
+    val watchLinker = WatchLinker(appContext, this)
+    /** FullSkat Lite on a Xiaomi watch: the Bluetooth link, installs and the bridge to this account. */
+    val xiaomi by lazy { com.fullskat.phone.xiaomi.XiaomiBridge(this) }
+    /** Reads a Xiaomi watch's auth key from Mi Fitness's logs over this phone's own wireless debugging. */
+    val miLog by lazy { com.fullskat.phone.xiaomi.MiFitnessLog(appContext, deviceName, core.scope) }
 
     private val _signedOut = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 

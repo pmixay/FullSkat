@@ -75,22 +75,6 @@ fun SettingsScreen(vm: AppViewModel, onModel: () -> Unit, onEffort: () -> Unit, 
             }
             item {
                 SwitchButton(
-                    checked = cfg.webSearch,
-                    onCheckedChange = vm::setWebSearch,
-                    modifier = itemModifier,
-                    label = { Text(stringResource(R.string.settings_web_search)) },
-                )
-            }
-            item {
-                SwitchButton(
-                    checked = cfg.figures,
-                    onCheckedChange = vm::setFigures,
-                    modifier = itemModifier,
-                    label = { Text(stringResource(R.string.settings_figures)) },
-                )
-            }
-            item {
-                SwitchButton(
                     checked = cfg.haptics,
                     onCheckedChange = vm::setHaptics,
                     modifier = itemModifier,

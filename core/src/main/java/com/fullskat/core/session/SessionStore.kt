@@ -1,6 +1,7 @@
 package com.fullskat.core.session
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -28,6 +29,8 @@ data class SessionState(
     val device: Device?,
     val info: ModelInfo,
     val prefs: Prefs,
+    /** This user runs the server (may change its gateway and Codex LB accounts). */
+    val owner: Boolean = false,
 ) {
     val signedIn: Boolean get() = !token.isNullOrBlank()
 
@@ -50,8 +53,6 @@ data class SessionState(
             return if (supported == null || chosen in supported) chosen else null
         }
 
-    val webSearch: Boolean get() = info.webSearch && prefs.webSearch != false
-    val figures: Boolean get() = info.figures && prefs.figures != false
 }
 
 /**
@@ -68,6 +69,7 @@ class SessionStore(private val context: Context, private val kind: String = Devi
         val DEVICE = stringPreferencesKey("device")
         val INFO = stringPreferencesKey("model_info")
         val PREFS = stringPreferencesKey("prefs")
+        val OWNER = booleanPreferencesKey("owner")
     }
 
     val state: Flow<SessionState> = context.sessionStore.data.map { p ->
@@ -79,6 +81,7 @@ class SessionStore(private val context: Context, private val kind: String = Devi
             device = p[Keys.DEVICE]?.let { runCatching { JsonModels.device(JSONObject(it)) }.getOrNull() },
             info = p[Keys.INFO]?.let { runCatching { JsonModels.modelInfo(JSONObject(it)) }.getOrNull() } ?: ModelInfo(),
             prefs = p[Keys.PREFS]?.let { runCatching { JsonModels.prefs(JSONObject(it)) }.getOrNull() } ?: Prefs(),
+            owner = p[Keys.OWNER] ?: false,
         )
     }
 
@@ -114,6 +117,7 @@ class SessionStore(private val context: Context, private val kind: String = Devi
             if (session.user.id.isNotBlank()) it[Keys.USER] = JsonModels.userJson(session.user)
             if (session.device.id.isNotBlank()) it[Keys.DEVICE] = JsonModels.deviceJson(session.device)
             it[Keys.INFO] = JsonModels.modelInfoJson(session.info)
+            it[Keys.OWNER] = session.owner
         }
     }
 
@@ -129,6 +133,7 @@ class SessionStore(private val context: Context, private val kind: String = Devi
         it.remove(Keys.USER)
         it.remove(Keys.DEVICE)
         it.remove(Keys.PREFS)
+        it.remove(Keys.OWNER)
     }
 
     val deviceKind: String get() = kind

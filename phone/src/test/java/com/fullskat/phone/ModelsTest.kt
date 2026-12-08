@@ -4,7 +4,6 @@ import com.fullskat.core.net.ApiException
 import com.fullskat.core.net.ModelInfo
 import com.fullskat.core.net.ProviderInfo
 import com.fullskat.phone.chat.ChatError
-import com.fullskat.phone.ui.filterLinkCode
 import com.fullskat.phone.ui.modelDisplayName
 import com.fullskat.phone.ui.previewText
 import com.fullskat.phone.ui.providerGroups
@@ -46,12 +45,6 @@ class ModelsTest {
         assertTrue(groups[0].models.size >= 3)
     }
 
-    @Test fun linkCodeKeepsOnlyTheAlphabet() {
-        assertEquals("K7Q2ZP", filterLinkCode("k7q-2zp"))
-        assertEquals("K7Q2ZP", filterLinkCode(" K7Q 2ZP X9 "))
-        assertEquals("ABC", filterLinkCode("a0b1cOI"))
-    }
-
     @Test fun previewDropsMarkupAndFigures() {
         val content = "## Result\n**Area** is \$\\pi r^2\$.\n```figure\n{\"items\":[]}\n```\nSee [docs](https://x.y)."
         assertEquals("Result Area is π r². [drawing] See docs.", previewText(content, "drawing", "code"))
@@ -72,5 +65,11 @@ class ModelsTest {
         assertEquals(90, ChatError.retryAfter(ApiException.Server(502, "m", "upstream_rate_limited", 90)))
         assertTrue(ChatError.PROVIDER_BUSY.isUsageLimit)
         assertFalse(ChatError.SERVER.isUsageLimit)
+    }
+
+    @Test fun plainTextKeepsLinesForTheLiteWatch() {
+        val answer = "## Result\n\n**Area**: \$\\pi r^2 \\approx 28{,}27\$\n\n\n\n```figure\n{\"x\":1}\n```\nDone."
+        assertEquals("Result\n\nArea: π r² ≈ 28,27\n\n[drawing]\nDone.", com.fullskat.phone.ui.plainText(answer, "drawing", "code"))
+        assertEquals("abcd…", com.fullskat.phone.ui.plainText("abcdefgh", "d", "c", max = 5))
     }
 }

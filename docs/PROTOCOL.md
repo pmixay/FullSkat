@@ -2,23 +2,25 @@
 
 FullSkat has two client apps: the **phone app** (the core: people sign up there, chat with text, voice
 and images, choose models, link their watch) and the **watch app** (voice chat, linked to a phone account
-with a code). Both talk only to the server; they never talk to each other directly. The server holds the
+by the phone). Both talk to the server; the only direct exchange between them is the one-time link over the
+Wear OS data layer (below). The server holds the
 provider keys (Claude API, OpenRouter, Kimi Code, OpenAI Responses), relays chat to the models, and keeps
 every person's dialogs and images, so all devices of a person see the same conversations.
 
-Base URL: both apps are built for a single fixed server, `https://skat.arbuz.lol` (self-hosting means
-changing `ServerEndpoint.URL` in the apps).
+Base URL: there is no built-in server. On first launch the phone app asks for the address of a server where
+FullSkat is installed (HTTPS only; a path is dropped), or installs one on a VDS over SSH. A server with a
+self-signed certificate is shown as its SHA-256 fingerprint (of the DER certificate) and, once trusted,
+pinned: the app accepts that certificate and no other. The watch gets the address and pin from the phone.
 
-Speech is recognised on the device (the watch with its own model, the phone with Android's on-device
-recogniser); no audio is ever sent to the server.
+Speech is recognised on the device, the watch and the phone with the same on-device model (`core`'s
+`LocalSpeech`); no audio is ever sent to the server.
 
 ## Conventions
 
 * JSON bodies, UTF-8. Times are integers in **milliseconds** since the Unix epoch (`*_at`).
 * IDs of dialogs, messages and devices are **client-generated** UUID v4 strings (so a device can create
-  them before it hears back); user, attachment and link IDs are made by the server.
-* `Authorization: Bearer <token>` on everything except `GET /healthz`, `POST /v1/register`,
-  `POST /v1/link/start` and `GET /v1/link/status`. A token belongs to one **device** of one **user**.
+  them before it hears back); user and attachment IDs are made by the server.
+* `Authorization: Bearer <token>` on everything except `GET /healthz` and `POST /v1/register`. A token belongs to one **device** of one **user**.
 * Errors: `{"error": "<code>", "message": "<human text>"}` with an HTTP status. Rate-limit rejections are
   `429` with a `Retry-After` header (seconds). `401 invalid_token` means the device was unlinked or the
   token revoked: the client forgets its session and shows its setup screen (`401 missing_token` without a
@@ -59,41 +61,35 @@ A **user** is a person; each has their own dialogs, images and preferences. A **
 `User` = `{"id": "u_...", "name": "u-3f9c…", "created_at": ms}`;
 `Device` = `{"id": "<device_id>", "kind": "phone", "name": "Pixel 9", "created_at": ms, "last_seen": ms, "current": true}`.
 
-### Linking a device with a code (watch)
+### Adding a watch (phone)
 
-A new device (a watch, or a second phone or tablet) joins an existing account by showing a code that a
-signed-in device enters.
+A watch joins an account through the phone; there is no code. The signed-in phone asks the server for the
+watch's token and hands it over itself:
 
-1. The new device asks for a link: `POST /v1/link/start` (no auth)
-   `{"device_id": "uuid", "device_name": "Galaxy Watch7", "device_kind": "watch"}` →
-   `200 {"link_id": "<secret>", "code": "K7Q2ZP", "expires_in": 23, "period": 30}`.
-   * `code`: 6 characters from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (upper-case letters and digits without
-     the look-alikes 0/O and 1/I). The code **changes every 30 seconds**, aligned to the clock
-     (window = `floor(unix_seconds / 30)`); `expires_in` is the seconds left in the current window, `period`
-     the window length. The device shows it with a countdown ring.
-   * `link_id` is a secret only this device knows (256-bit, URL-safe). A pending link expires after 10
-     minutes without a status poll. Per-IP limit: 20 starts per minute. `device_kind` defaults to `watch`.
-   * Codes are derived per link and window from a server secret (HMAC-SHA256); two pending links never show
-     the same code in the same window, and a code never changes within its window.
-2. It waits: `GET /v1/link/status?link_id=...&wait=25` (no auth; long-poll, `wait` 0–25 seconds, default 0,
-   larger values count as 25). The server answers as soon as something changes, or when `wait` runs out:
-   * `{"status": "pending", "code": "XA3M9Q", "expires_in": 30, "period": 30}`: the code rotated (or the
-     wait ran out); show the new code and restart the ring. A poll answers at once when the device has not
-     been told the current window's code yet (for example when it polls again only after a rotation), so
-     re-polling right after each answer always shows the right code.
-   * `{"status": "linked", "token": "...", "server_name": "...", "user": User, "device": Device, ...model
-     info}`: done. The token is delivered once; afterwards the link is gone.
-   * `404 link_expired`: start over (also when the link was claimed but the device was unlinked again before
-     it collected its token).
-3. On the phone, the signed-in user types the code: `POST /v1/link/claim` `{"code": "K7Q2ZP"}` (case,
-   spaces and dashes do not matter) → `200 {"device": Device}` (the new device, now part of this user), or
-   `404 invalid_code` (wrong, malformed or expired code: the code of the current window is accepted, and the
-   code the link showed in the previous window during the first 5 seconds after a rotation). A device cannot
-   claim a link started with its own `device_id` (`400 invalid_request`). Limits per user: 10 attempts per
-   minute, 5 consecutive failures lock claiming for 5 minutes (`429 locked`).
+`POST /v1/devices` `{"device_id": "uuid", "device_name": "Galaxy Watch7", "device_kind": "watch"}` →
+`201 {"token": "...", "server_name": "...", "user": User, "device": Device, ...model info}` (`200` when the
+device was known: it keeps its record (`created_at`; it moves to the calling user) and gets a new token, the
+old one stops working at once and its event stream gets `revoked`).
 
-A device that is linked again with the same `device_id` keeps its record (`created_at`; it moves to the
-claiming user) and gets a new token; the old one stops working as soon as the code is claimed.
+* `device_id` 1–128 characters, `device_name` up to 128, `device_kind` `watch` (default), `phone` or `other`.
+  The caller's own `device_id` is `400 invalid_request`. Limit per user: 10 per minute.
+* `POST /v1/link/start`, `GET /v1/link/status` and `POST /v1/link/claim` (the code linking of earlier
+  versions) answer `410 gone`.
+
+**Between the apps** (Wear OS data layer, `MessageClient`; both apps have the package `com.fullskat.phone`
+and one signing key, which the data layer requires). The phone app declares the capability `fullskat_phone`,
+the watch app `fullskat_watch`. Payloads are UTF-8 JSON:
+
+1. The phone starts; the watch only waits. While Link a watch is open the phone sends `/fullskat/link-offer`
+   (empty) every 4 s to the reachable `fullskat_watch` nodes, or to every connected node when none advertises
+   the capability, and stops as soon as a watch asks. The watch asks once per offer burst (30 s).
+2. The watch sends `/fullskat/link-request` `{"device_id": "...", "device_name": "..."}` to the phone.
+3. The phone calls `POST /v1/devices` and answers `/fullskat/link`
+   `{"url": "https://host:8443", "pin": "<sha-256 hex, only for a pinned server>", "token": "...",
+   "server_name": "...", "user": User, "device": Device, "info": {...model info}}`, or
+   `/fullskat/link-error` `{"error": "signed_out" | "offline" | "server"}`.
+4. The watch saves the server and session, answers `/fullskat/linked` `{"device_name": "..."}`, and from then
+   on talks to the server alone.
 
 ### Devices and the session
 
@@ -104,6 +100,8 @@ claiming user) and gets a new token; the old one stops working as soon as the co
 * `DELETE /v1/devices/{device_id}` → `204`: unlinks a device of the same user (its token stops working;
   it falls back to its setup screen). Unlinking the calling device is signing out. `404 not_found` for a
   device that is not the user's.
+* `/v1/me`, sign-up and `POST /v1/devices` carry `"owner": true` for the account that set up the server (see
+  [Server administration](#server-administration)).
 * `PATCH /v1/me` `{"name": "Михаил"}` → `{"user": User}`: renames the user (1–40 characters).
 * `last_seen` is refreshed at most once a minute.
 
@@ -302,11 +300,11 @@ with a `messages` key is always read this way, with any token). The events are t
 no `message` or `seq`. On the first start of a v2 server, the tokens in the old `DATA_DIR/state.json` become
 watch devices of one user named "Owner" (no user is created when it has no tokens), and its passcode stays
 the server passcode; the file is then renamed to `state.json.migrated` and never imported again. `POST
-/v1/pair` itself is gone (`410 gone`): a new watch links with a code.
+/v1/pair` itself is gone (`410 gone`): a new watch is linked from the phone.
 
 ## Model info
 
-`POST /v1/register`, a `linked` link status and `GET /v1/me` describe the models on offer:
+`POST /v1/register`, `POST /v1/devices` and `GET /v1/me` describe the models on offer:
 
 * `model` default model, `models` all models of the working providers (flat).
 * `effort` default effort of the default model (empty string if it has none).
@@ -324,6 +322,47 @@ the server passcode; the file is then renamed to `state.json.migrated` and never
 * `web_search`, `figures`: the server's master switches.
 
 `GET /healthz` → `200 {"ok": true, "users": n}` (no auth).
+
+## Server administration
+
+The **owner** is the account that set the server up: the first sign-up (on a database from before owners
+existed, the oldest account with a phone). Every endpoint here is owner-only (`403 forbidden` otherwise).
+
+### AI gateway
+
+* `GET /v1/admin/gateway` → `{"source": "app" | "env" | "none", "base_url": "...", "has_key": true,
+  "models": "a,b", "managed": true, "provider": ProviderInfo | null}`. `source` says where the OpenAI-compatible
+  gateway comes from: set from the app (stored in the database), the server's environment (`OPENAI_*`), or none.
+  `managed`: the server runs its own Codex LB (`CODEX_LB_URL`). `provider` is the gateway's entry from
+  model info (`ok`, `reason`).
+* `PUT /v1/admin/gateway` `{"base_url": "https://lb.example.org/v1", "api_key": "..." | null, "models": "a,b"}` →
+  the same shape. It takes effect at once (no restart). `api_key: null` keeps the stored key; an empty one means
+  none. Empty `models` keeps the server's list. An empty `base_url` drops the app's setting and returns to the
+  environment's. A `base_url` that is not http(s) is `400 invalid_request`.
+
+A gateway on another machine (for example a remote Codex LB) is just this OpenAI endpoint; the server
+manages only a Codex LB of its own.
+
+### Codex LB accounts
+
+Only when the server manages a Codex LB (`CODEX_LB_URL`); otherwise `404 not_configured`. `502
+codex_lb_unreachable` / `502 codex_lb_auth` when it does not answer or refuses the server.
+
+* `GET /v1/admin/codex/accounts` → `{"accounts": [Account, ...]}` with `Account` =
+  `{"id", "email", "name", "plan", "status", "reason", "windows": [{"seconds": 18000, "remaining": 0.72,
+  "resets_at": unix_seconds}], "credits", "requests"}`. `status`: `active`, `rate_limited`, `quota_exceeded`,
+  `paused`, `reauth_required`, `deactivated`. `windows` are the account's rolling limits, shortest first
+  (5 hours, a week, sometimes a month); `remaining` is 0–1 or null when unknown.
+* `POST /v1/admin/codex/accounts` `{"method": "device" | "browser"}` starts a ChatGPT sign-in →
+  `{"flow_id", "method", "verification_url", "user_code", "authorization_url", "expires_in", "interval"}`.
+  Device: open `verification_url` and enter `user_code`. Browser: open `authorization_url`; the browser ends on a
+  `localhost` address it cannot open, which the user pastes back:
+* `POST /v1/admin/codex/sign-ins/{flow_id}/callback` `{"callback_url": "http://localhost:1455/auth/callback?..."}`
+  → `{"status", "error"}`.
+* `GET /v1/admin/codex/sign-ins/{flow_id}` → `{"status": "pending" | "success" | "error", "error": "..."}`
+  (poll every `interval` seconds).
+* `POST /v1/admin/codex/accounts/{id}/pause`, `.../resume` → `204`; `DELETE /v1/admin/codex/accounts/{id}` →
+  `204`.
 
 ## Figures
 

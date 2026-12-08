@@ -1,0 +1,23 @@
+<script>
+// FullSkat Lite: the watch shows and listens, the FullSkat phone app does the rest (account, server, speech
+// recognition). One link and one voice module for the whole app, here, so every page shares the same connection;
+// pages reach them as this.$app.$def.link / .voice. `cache` keeps the last dialog list and settings, so returning
+// to a page shows them at once instead of an empty screen.
+import * as link from './common/link'
+import * as voiceCalls from './common/voice'
+
+// The voice calls take the shared link, so the pages need not pass it.
+const voice = {
+  start: (d) => voiceCalls.start(link, d),
+  stop: (d) => voiceCalls.stop(link, d),
+  cancel: (d) => voiceCalls.cancel(link, d),
+}
+
+export default {
+  link,
+  voice,
+  cache: { linked: false, dialogs: [], settings: null, haptics: true },
+  onCreate() {},
+  onDestroy() {},
+}
+</script>

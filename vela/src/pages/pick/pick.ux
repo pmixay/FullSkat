@@ -1,0 +1,112 @@
+<template>
+  <!-- One choice from a list the phone sends: the model (grouped by provider, as on the main app) or the effort. -->
+  <div class="page">
+    <list class="list">
+      <list-item type="head" class="head"><text class="header">{{ title }}</text></list-item>
+      <list-item type="{{ $item.group ? 'group' : 'option' }}" class="{{ $item.group ? 'group' : 'option' }}" for="{{ options }}" onclick="choose($item)">
+        <text class="{{ $item.group ? 'group-text' : ($item.on ? 'option-text option-on' : 'option-text') }}">{{ $item.name }}</text>
+        <image class="tick" if="{{ $item.on }}" src="/common/check.png"></image>
+      </list-item>
+      <list-item type="pad" class="pad"></list-item>
+    </list>
+  </div>
+</template>
+
+<script>
+import router from '@system.router'
+
+export default {
+  protected: {
+    what: 'model',
+  },
+  private: {
+    title: '',
+    options: [],
+  },
+
+  onShow() {
+    const def = this.$app.$def
+    this.title = this.$t(this.what === 'model' ? 'settings.model' : 'settings.effort')
+    if (def.cache.settings) this.apply(def.cache.settings)
+    def.link.listen((m) => {
+      if (m.t === 'settings') {
+        def.cache.settings = m
+        this.apply(m)
+      }
+    })
+  },
+
+  apply(s) {
+    const list = this.what === 'model' ? s.models || [] : s.efforts || []
+    const current = this.what === 'model' ? s.model : s.effort
+    const out = []
+    let group = null
+    for (let i = 0; i < list.length; i++) {
+      const x = list[i]
+      if (x.group && x.group !== group) {
+        group = x.group
+        out.push({ group: true, name: x.group })
+      }
+      out.push({ id: x.id, name: x.name, on: x.id === current })
+    }
+    this.options = out
+  },
+
+  choose(item) {
+    if (item.group) return
+    const def = this.$app.$def
+    const key = this.what === 'model' ? 'model' : 'effort'
+    if (def.cache.settings) def.cache.settings[key] = item.id
+    def.link.send({ t: 'set', k: key, v: item.id })
+    router.back()
+  },
+}
+</script>
+
+<style>
+@import '../../common/theme.css';
+
+.list {
+  width: 100%;
+  height: 100%;
+}
+.head {
+  justify-content: center;
+  padding: 30px 0 12px 0;
+}
+.header {
+  font-size: 30px;
+  color: #ffb35c;
+  font-weight: bold;
+}
+.group {
+  padding: 18px 40px 6px 40px;
+}
+.group-text {
+  font-size: 22px;
+  color: #8a857c;
+}
+.option {
+  flex-direction: row;
+  align-items: center;
+  margin: 4px 24px;
+  padding: 20px 26px;
+  border-radius: 30px;
+  background-color: #1e1f24;
+}
+.option-text {
+  flex: 1;
+  font-size: 28px;
+  color: #f1f1f1;
+}
+.option-on {
+  color: #ffb35c;
+}
+.tick {
+  width: 40px;
+  height: 40px;
+}
+.pad {
+  height: 60px;
+}
+</style>

@@ -29,12 +29,13 @@ sealed interface ChatProgress {
     data class Done(val text: String) : ChatProgress
 }
 
-/** Per-turn choices; null means the user's shared preferences (and then the server default). */
+/**
+ * Per-turn choices; null means the user's shared preferences (and then the server default). Web search and drawings
+ * are not choices: every turn asks for both, and the server's own settings decide whether it offers them.
+ */
 data class ChatOptions(
     val model: String? = null,
     val effort: String? = null,
-    val webSearch: Boolean? = null,
-    val figures: Boolean? = null,
 )
 
 /**
@@ -90,7 +91,7 @@ class ChatRepository(
             val request = ChatRequest(
                 dialogId = dialogId, messageId = messageId, content = text, attachments = attachments.map { it.id },
                 createdAt = now, answerId = answerId, locale = locale,
-                model = options.model, effort = options.effort, webSearch = options.webSearch, figures = options.figures,
+                model = options.model, effort = options.effort, webSearch = true, figures = true,
             )
             api.chat(token, request).collect { ev ->
                 if (!heard) {

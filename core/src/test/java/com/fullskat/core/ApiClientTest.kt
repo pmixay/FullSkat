@@ -5,7 +5,6 @@ import com.fullskat.core.net.ApiException
 import com.fullskat.core.net.ChatEvent
 import com.fullskat.core.net.ChatRequest
 import com.fullskat.core.net.JsonModels
-import com.fullskat.core.net.LinkStatus
 import com.fullskat.core.net.LiveEvent
 import com.fullskat.core.net.Prefs
 import com.fullskat.core.net.UsageWindow
@@ -78,9 +77,11 @@ class ApiClientTest {
         json(429, """{"error":"locked","message":"wait"}""", mapOf("Retry-After" to "900"))
         val locked = runCatching { api.register("1", "a", "d", "n", "phone") }.exceptionOrNull()
         assertTrue(locked is ApiException.Locked && locked.retryAfterSec == 900)
-        json(404, """{"error":"invalid_code","message":"wrong code"}""")
-        val wrong = runCatching { api.linkClaim("tok", "AAAAAA") }.exceptionOrNull()
-        assertTrue(wrong is ApiException.NotFound && wrong.code == "invalid_code")
+        json(404, """{"error":"not_found","message":"gone"}""")
+        val gone = runCatching { api.unlink("tok", "w") }.exceptionOrNull()
+        assertTrue(gone is ApiException.NotFound && gone.code == "not_found")
+        json(403, """{"error":"forbidden","message":"owner only"}""")
+        assertTrue(runCatching { api.gateway("tok") }.exceptionOrNull() is ApiException.Forbidden)
         json(401, """{"error":"invalid_token","message":"gone"}""")
         assertTrue(runCatching { api.me("tok") }.exceptionOrNull() is ApiException.Unauthorized)
         json(429, """{"error":"daily_limit","message":"enough"}""", mapOf("Retry-After" to "3600"))
@@ -88,23 +89,67 @@ class ApiClientTest {
         assertTrue(daily is ApiException.RateLimited && daily.code == "daily_limit" && daily.retryAfterSec == 3600)
     }
 
-    @Test fun linkingStartsPollsAndFinishes() = runBlocking {
-        json(200, """{"link_id":"secret","code":"K7Q2ZP","expires_in":23,"period":30}""")
-        json(200, """{"status":"pending","code":"XA3M9Q","expires_in":30,"period":30}""")
-        json(200, """{"status":"linked","token":"wtok","user":{"id":"u_1","name":"Миша"},"device":{"id":"w","kind":"watch","name":"Watch"},$modelInfo}""")
-        val start = api.linkStart("w", "Watch", "watch")
-        assertEquals("K7Q2ZP", start.code)
-        assertEquals(23, start.expiresIn)
-        val pending = api.linkStatus(start.linkId)
-        assertEquals(LinkStatus.Pending("XA3M9Q", 30, 30), pending)
-        val linked = api.linkStatus(start.linkId) as LinkStatus.Linked
-        assertEquals("wtok", linked.session.token)
-        assertEquals("watch", linked.session.device.kind)
+    @Test fun addingAWatchReturnsItsSession() = runBlocking {
+        json(201, """{"token":"wtok","server_name":"FullSkat","user":{"id":"u_1","name":"u-1"},"device":{"id":"w","kind":"watch","name":"Watch"},$modelInfo}""")
+        val watch = api.addDevice("ptok", "w", "Watch", "watch")
+        assertEquals("wtok", watch.token)
+        assertEquals("watch", watch.device.kind)
+        assertEquals(listOf("claude-haiku-5-5", "k3.1-pro"), watch.info.models)
+        val req = server.takeRequest()
+        assertEquals("POST", req.method)
+        assertEquals("/v1/devices", req.url.encodedPath)
+        assertEquals("Bearer ptok", req.headers["Authorization"])
+        val body = JSONObject(req.body!!.utf8())
+        assertEquals("w", body.getString("device_id"))
+        assertEquals("watch", body.getString("device_kind"))
+    }
+
+    @Test fun theOwnerManagesCodexLbAccounts() = runBlocking {
+        json(200, """{"owner":true,"user":{"id":"u_1","name":"u"},"device":{"id":"p","kind":"phone","name":"P"},$modelInfo}""")
+        assertTrue(api.me("tok").owner)
         server.takeRequest()
-        val poll = server.takeRequest()
-        assertEquals("secret", poll.url.queryParameter("link_id"))
-        assertEquals("25", poll.url.queryParameter("wait"))
-        assertNull(poll.headers["Authorization"])
+        json(200, """{"accounts":[{"id":"acc_1","email":"me@example.com","name":"me@example.com","plan":"plus","status":"rate_limited",
+            "reason":"","windows":[{"seconds":604800,"remaining":0.125,"resets_at":1797067800},{"seconds":18000,"remaining":0.0,"resets_at":1796742000}],"requests":3}]}""")
+        val account = api.codexAccounts("tok").single()
+        assertEquals("rate_limited", account.status)
+        assertEquals(listOf(UsageWindow(18000, 0f, 1796742000), UsageWindow(604800, 0.125f, 1797067800)), account.windows)
+        server.takeRequest()
+        json(200, """{"flow_id":"f1","method":"device","verification_url":"https://auth.openai.com/codex/device","user_code":"ABCD-1234",
+            "authorization_url":"","expires_in":900,"interval":5}""")
+        val signIn = api.codexSignIn("tok", "device")
+        assertEquals("ABCD-1234", signIn.userCode)
+        assertEquals("device", JSONObject(server.takeRequest().body!!.utf8()).getString("method"))
+        json(200, """{"status":"success","error":""}""")
+        assertEquals("success" to "", api.codexSignInStatus("tok", "f1"))
+        assertEquals("/v1/admin/codex/sign-ins/f1", server.takeRequest().url.encodedPath)
+        server.enqueue(MockResponse.Builder().code(204).build())
+        api.codexAccountAction("tok", "acc_1", "pause")
+        assertEquals("/v1/admin/codex/accounts/acc_1/pause", server.takeRequest().url.encodedPath)
+        server.enqueue(MockResponse.Builder().code(204).build())
+        api.codexAccountAction("tok", "acc_1", "delete")
+        assertEquals("DELETE", server.takeRequest().method)
+        json(200, """{"source":"app","base_url":"https://lb.example.com/v1","has_key":true,"models":"","managed":true,
+            "provider":{"ok":false,"reason":"upstream_auth","models":[],"usage":null}}""")
+        val gateway = api.putGateway("tok", "https://lb.example.com/v1", null, "")
+        assertEquals(false, gateway.providerOk)
+        assertTrue(gateway.managed)
+        assertFalse(JSONObject(server.takeRequest().body!!.utf8()).has("api_key")) // null keeps the stored key
+    }
+
+    @Test fun addressesAreNormalized() {
+        assertEquals("https://skat.example.com", ServerEndpoint.normalize(" skat.example.com/ "))
+        assertEquals("https://1.2.3.4:8443", ServerEndpoint.normalize("https://1.2.3.4:8443/v1"))
+        assertNull(ServerEndpoint.normalize("http://1.2.3.4"))
+        assertNull(ServerEndpoint.normalize("a b"))
+        assertNull(ServerEndpoint.normalize(""))
+    }
+
+    @Test fun noServerMeansNoNetwork() = runBlocking {
+        val none = ApiClient(null as ServerEndpoint?)
+        assertTrue(runCatching { none.me("tok") }.exceptionOrNull() is ApiException.Network)
+        none.setEndpoint(ServerEndpoint(server.url("").toString().trimEnd('/')))
+        json(401, """{"error":"invalid_token","message":"gone"}""")
+        assertTrue(runCatching { none.me("tok") }.exceptionOrNull() is ApiException.Unauthorized)
     }
 
     @Test fun syncParsesDialogsMessagesAndPrefs() = runBlocking {

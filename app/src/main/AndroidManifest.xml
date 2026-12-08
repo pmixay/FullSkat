@@ -83,6 +83,16 @@
                 android:resource="@xml/recognition_service" />
         </service>
 
+        <!-- Linking with the phone over the Wear OS data layer (the phone hands over the server and a session). -->
+        <service
+            android:name=".link.WatchLinkService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/fullskat/" />
+            </intent-filter>
+        </service>
+
         <!-- Tile -->
         <service
             android:name=".tile.FullSkatTileService"

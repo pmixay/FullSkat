@@ -1,5 +1,8 @@
 package com.fullskat.phone
 
+import com.fullskat.phone.xiaomi.MiFitnessLog
+import com.fullskat.phone.xiaomi.MiAccount
+import com.fullskat.phone.ui.settings.MiAccountState
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.LinearGradient
@@ -55,13 +58,33 @@ import com.fullskat.phone.ui.dialogs.DialogsViewModel
 import com.fullskat.phone.ui.figure.FigureViewer
 import com.fullskat.phone.ui.onboarding.OnboardingScreen
 import com.fullskat.phone.ui.onboarding.OnboardingViewModel
+import com.fullskat.phone.ui.onboarding.ServerError
+import com.fullskat.phone.ui.onboarding.SetupStep
 import com.fullskat.phone.ui.onboarding.SignUpError
+import com.fullskat.phone.ui.admin.AccountsState
+import com.fullskat.phone.ui.admin.CodexAccountsScreen
+import com.fullskat.phone.ui.admin.CodexAccountsViewModel
+import com.fullskat.phone.ui.admin.GatewayScreen
+import com.fullskat.phone.ui.admin.GatewayViewModel
+import com.fullskat.phone.ui.admin.SignInState
+import com.fullskat.phone.setup.InstallException
+import com.fullskat.phone.setup.InstallStep
+import com.fullskat.core.net.CodexAccount
+import com.fullskat.core.net.CodexSignIn
+import com.fullskat.core.net.Gateway
 import com.fullskat.phone.ui.settings.ConnectionStatus
 import com.fullskat.phone.ui.settings.DevicesContent
 import com.fullskat.phone.ui.settings.DevicesState
 import com.fullskat.phone.ui.settings.InstallStage
 import com.fullskat.phone.ui.settings.InstallStatus
 import com.fullskat.phone.ui.settings.InstallWatchContent
+import com.fullskat.phone.ui.settings.WatchPlatform
+import com.fullskat.phone.ui.settings.XiaomiActions
+import com.fullskat.phone.ui.settings.XiaomiSetupContent
+import com.fullskat.phone.ui.settings.XiaomiSetupState
+import com.fullskat.phone.ui.settings.XiaomiWatchChoice
+import com.fullskat.phone.xiaomi.XiaomiBridge
+import com.fullskat.phone.xiaomi.XiaomiStore
 import com.fullskat.phone.ui.settings.InstallerActions
 import com.fullskat.phone.ui.settings.InstallerState
 import com.fullskat.phone.ui.settings.PairStatus
@@ -192,6 +215,7 @@ val area = PI * r * r // 28.27
                 user = User("u_1", "Миша", now),
                 device = Device("p1", DeviceKind.PHONE, "Pixel 9", now, now, current = true),
                 info = info,
+                owner = true,
             ),
         )
         app.core.session.savePrefs(Prefs(model = "claude-sonnet-5-5", effort = "high", webSearch = true, figures = true))
@@ -281,14 +305,55 @@ val area = PI * r * r // 28.27
 
     @Test fun onboarding() {
         val vm = OnboardingViewModel(app)
-        shot("01_onboarding") { OnboardingScreen(vm) {} }
+        shot("01_onboarding") { OnboardingScreen(vm) { _, _ -> } }
+    }
+
+    @Test fun onboarding_server_error() {
+        val vm = OnboardingViewModel(app)
+        vm.showServerError(ServerError.UNREACHABLE, "skat.example.org")
+        shot("01b_onboarding_unreachable") { OnboardingScreen(vm) { _, _ -> } }
+    }
+
+    @Test fun onboarding_trust() {
+        val vm = OnboardingViewModel(app)
+        vm.showUntrusted("https://203.0.113.7:8443", "3f9a1c0b7d2e4f6a8b1c3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f1a3b5c7d9e1f3a")
+        shot("01c_onboarding_trust") { OnboardingScreen(vm) { _, _ -> } }
+    }
+
+    @Test fun onboarding_vds() {
+        val vm = OnboardingViewModel(app)
+        vm.showVds("203.0.113.7", "root")
+        shot("01d_setup_vds") { OnboardingScreen(vm) { _, _ -> } }
+    }
+
+    @Test fun onboarding_installing() {
+        val vm = OnboardingViewModel(app)
+        vm.showInstall(listOf(InstallStep.CONNECT, InstallStep.PACKAGES, InstallStep.SERVER), InstallStep.SERVER)
+        shot("01e_setup_installing") { OnboardingScreen(vm) { _, _ -> } }
+    }
+
+    @Test fun onboarding_install_failed() {
+        val vm = OnboardingViewModel(app)
+        vm.showInstall(
+            listOf(InstallStep.CONNECT, InstallStep.PACKAGES),
+            null,
+            InstallException(InstallStep.PACKAGES, InstallException.Reason.FAILED, "E: Unable to locate package curl\nE: dpkg was interrupted"),
+        )
+        shot("01f_setup_failed") { OnboardingScreen(vm) { _, _ -> } }
+    }
+
+    @Test fun onboarding_codex_offer() {
+        val vm = OnboardingViewModel(app)
+        app.core.useServer(com.fullskat.core.ServerEndpoint("https://203.0.113.7:8443", "3f9a1c0b"))
+        vm.show(SetupStep.CODEX_OFFER)
+        shot("01g_setup_codex_offer") { OnboardingScreen(vm) { _, _ -> } }
     }
 
     @Test fun onboarding_error() {
         val vm = OnboardingViewModel(app)
         vm.onPasscode("4821")
-        vm.showError(SignUpError.WrongPasscode)
-        shot("02_onboarding_wrong") { OnboardingScreen(vm) {} }
+        vm.show(SetupStep.SIGN_UP, SignUpError.WrongPasscode)
+        shot("02_onboarding_wrong") { OnboardingScreen(vm) { _, _ -> } }
     }
 
     @Test fun dialogs() {
@@ -441,12 +506,61 @@ val area = PI * r * r // 28.27
         captureScreen("18b_model_menu_limits")
     }
 
-    @Test fun link_watch() = shot("19_link_watch") { LinkWatchContent("K7Q2", LinkState.Entering, {}, {}, {}, {}) }
+    @Test fun link_watch() = shot("19_link_watch") { LinkWatchContent(LinkState.Waiting("Galaxy Watch7"), {}, {}, {}) }
 
-    @Test fun link_watch_wrong() = shot("20_link_watch_wrong") { LinkWatchContent("", LinkState.WrongCode, {}, {}, {}, {}) }
+    @Test fun link_watch_searching() = shot("19b_link_watch_no_answer") { LinkWatchContent(LinkState.Searching(noAnswer = true), {}, {}, {}) }
 
-    @Test fun link_watch_done() = shot("21_link_watch_done") {
-        LinkWatchContent("K7Q2ZP", LinkState.Linked(Device("w1", DeviceKind.WATCH, "Galaxy Watch7")), {}, {}, {}, {})
+    @Test fun link_watch_none() = shot("20_link_watch_none") { LinkWatchContent(LinkState.NoWatch(), {}, {}, {}) }
+
+    @Test fun link_watch_done() = shot("21_link_watch_done") { LinkWatchContent(LinkState.Linked("Galaxy Watch7"), {}, {}, {}) }
+
+    // ---------------------------------------------------------------- the server owner: Codex LB and the gateway
+
+    private fun codexAccounts(): List<CodexAccount> {
+        val now = System.currentTimeMillis() / 1000
+        return listOf(
+            CodexAccount("a1", "misha@example.org", "Misha", "pro", "active", "",
+                listOf(UsageWindow(18_000, 0.72f, now + 3 * 3600 + 1200), UsageWindow(604_800, 0.41f, now + 4 * 86_400)), requests = 412),
+            CodexAccount("a2", "team@example.org", "Team", "plus", "rate_limited", "",
+                listOf(UsageWindow(18_000, 0f, now + 1500), UsageWindow(604_800, 0.18f, now + 2 * 86_400 + 5 * 3600)), requests = 980),
+            CodexAccount("a3", "old@example.org", "", "plus", "reauth_required", "token expired", emptyList()),
+        )
+    }
+
+    @Test fun codex_accounts() {
+        val vm = CodexAccountsViewModel(app)
+        vm.show(AccountsState.Loaded(codexAccounts()))
+        shot("21b_codex_accounts") { CodexAccountsScreen(vm, firstRun = false, onBack = {}) }
+    }
+
+    @Test fun codex_first_run() {
+        val vm = CodexAccountsViewModel(app)
+        vm.show(AccountsState.Loaded(emptyList()))
+        shot("21c_codex_first_run") { CodexAccountsScreen(vm, firstRun = true, onBack = {}) }
+    }
+
+    @Test fun codex_device_code() {
+        val vm = CodexAccountsViewModel(app)
+        vm.show(
+            AccountsState.Loaded(emptyList()),
+            SignInState.Waiting(CodexSignIn("f1", "device", "https://auth.openai.com/codex/device", "QX7M-4KPD", "", 900, 5)),
+        )
+        shot("21d_codex_device_code") { CodexAccountsScreen(vm, firstRun = true, onBack = {}) }
+    }
+
+    @Test fun codex_link() {
+        val vm = CodexAccountsViewModel(app)
+        vm.show(
+            AccountsState.Loaded(codexAccounts().take(1)),
+            SignInState.Waiting(CodexSignIn("f2", "browser", "", "", "https://auth.openai.com/oauth/authorize?client_id=x", 900, 0)),
+        )
+        shot("21e_codex_link") { CodexAccountsScreen(vm, firstRun = false, onBack = {}) }
+    }
+
+    @Test fun gateway() {
+        val vm = GatewayViewModel(app)
+        vm.show(Gateway("app", "https://lb.example.org/v1", hasKey = true, models = "gpt-6.1-terra, gpt-6-luna", managed = false, providerOk = true, providerReason = ""), "https://lb.example.org/v1")
+        shot("21f_gateway") { GatewayScreen(vm, onBack = {}) }
     }
 
     @Test fun devices() {
@@ -497,7 +611,7 @@ val area = PI * r * r // 28.27
     @Config(qualifiers = "+ru")
     @Test fun onboarding_ru() {
         val vm = OnboardingViewModel(app)
-        shot("26_onboarding_ru") { OnboardingScreen(vm) {} }
+        shot("26_onboarding_ru") { OnboardingScreen(vm) { _, _ -> } }
     }
 
     @Config(qualifiers = "+ru")
@@ -518,7 +632,14 @@ val area = PI * r * r // 28.27
     }
 
     @Config(qualifiers = "+ru")
-    @Test fun link_watch_ru() = shot("29_link_watch_ru") { LinkWatchContent("K7Q2Z", LinkState.Locked(240), {}, {}, {}, {}) }
+    @Test fun link_watch_ru() = shot("29_link_watch_ru") { LinkWatchContent(LinkState.Failed("signed_out"), {}, {}, {}) }
+
+    @Config(qualifiers = "+ru")
+    @Test fun codex_accounts_ru() {
+        val vm = CodexAccountsViewModel(app)
+        vm.show(AccountsState.Loaded(codexAccounts()))
+        shot("29b_codex_accounts_ru") { CodexAccountsScreen(vm, firstRun = false, onBack = {}) }
+    }
 
     // ---------------------------------------------------------------- install the watch app
 
@@ -540,8 +661,135 @@ val area = PI * r * r // 28.27
      */
     private fun installer(name: String, state: InstallerState, toEnd: Boolean = false) = shot(name) {
         val scroll = if (toEnd) remember { ScrollState(Int.MAX_VALUE) } else rememberScrollState()
-        InstallWatchContent(state, object : InstallerActions {}, {}, {}, {}, scroll)
+        InstallWatchContent(state, object : InstallerActions {}, onAllowNetwork = {}, onBack = {}, onLinkWatch = {}, scrollState = scroll)
     }
+
+    // ---------------------------------------------------------------- Xiaomi HyperOS (FullSkat Lite)
+
+    private val xiaomiActions = object : XiaomiActions {
+        override fun select(address: String) = Unit
+        override fun setKey(text: String) = Unit
+        override fun connect() = Unit
+        override fun retry() = Unit
+        override fun install() = Unit
+        override fun link() = Unit
+        override fun unlink() = Unit
+        override fun forget() = Unit
+    }
+    private val redmi = XiaomiWatchChoice("D4:3B:04:A1:7C:2E", "Redmi Watch 6 7C2E")
+    private val redmiSaved = XiaomiStore.Watch(redmi.address, redmi.name, ByteArray(16))
+
+    private fun xiaomi(name: String, state: XiaomiSetupState, toEnd: Boolean = false) = shot(name) {
+        val scroll = if (toEnd) remember { ScrollState(Int.MAX_VALUE) } else rememberScrollState()
+        InstallWatchContent(
+            InstallerState(bundled = bundled), object : InstallerActions {},
+            platform = WatchPlatform.XIAOMI,
+            xiaomi = { XiaomiSetupContent(state, xiaomiActions, onAllowPermissions = {}) },
+            onAllowNetwork = {}, onBack = {}, onLinkWatch = {}, scrollState = scroll,
+        )
+    }
+
+    @Test fun xiaomi_key() = xiaomi(
+        "50_xiaomi_key",
+        XiaomiSetupState(watches = listOf(redmi), selected = redmi.address, key = "7f3a 9c21 0b8e 44d1 a6c2 3e90 5b7d 18f4"),
+    )
+
+    @Test fun xiaomi_key_help() = xiaomi(
+        "56_xiaomi_key_help",
+        XiaomiSetupState(watches = listOf(redmi), selected = redmi.address),
+    )
+
+    @Test fun xiaomi_log_pair() = xiaomi(
+        "59_xiaomi_log_pair",
+        XiaomiSetupState(
+            watches = listOf(redmi), selected = redmi.address, miLogOpen = true, pairCode = "4829",
+            miLog = MiFitnessLog.State(MiFitnessLog.Phase.NEEDS_PAIRING, debugging = true, pairingOpen = true),
+        ),
+        toEnd = true,
+    )
+
+    @Test fun xiaomi_log_found() = xiaomi(
+        "60_xiaomi_log_found",
+        XiaomiSetupState(
+            watches = listOf(redmi), selected = redmi.address, key = "7f3a9c210b8e44d1a6c23e905b7d18f4", keyFromLog = true,
+            miLog = MiFitnessLog.State(MiFitnessLog.Phase.DONE, keys = listOf(MiFitnessLog.LogKey("7f3a9c210b8e44d1a6c23e905b7d18f4", redmi.address))),
+        ),
+    )
+
+    @Config(qualifiers = "+ru")
+    @Test fun xiaomi_log_denied_ru() = xiaomi(
+        "61_xiaomi_log_denied_ru",
+        XiaomiSetupState(
+            watches = listOf(redmi), selected = redmi.address, miLogOpen = true,
+            miLog = MiFitnessLog.State(MiFitnessLog.Phase.FAILED, debugging = true, error = "denied"),
+        ),
+    )
+
+    @Test fun xiaomi_account_captcha() = xiaomi(
+        "57_xiaomi_account_captcha",
+        XiaomiSetupState(
+            watches = listOf(redmi), selected = redmi.address,
+            account = MiAccountState(open = true, user = "me@example.com", password = "secret-pass", captcha = captchaPng(), captchaText = "x7k"),
+        ),
+        toEnd = false,
+    )
+
+    @Test fun xiaomi_account_found() = xiaomi(
+        "58_xiaomi_account_found",
+        XiaomiSetupState(
+            watches = listOf(redmi), selected = redmi.address, key = "7f3a9c210b8e44d1a6c23e905b7d18f4",
+            account = MiAccountState(
+                user = "me@example.com", used = "Redmi Watch 6",
+                found = listOf(
+                    MiAccount.AccountWatch("Redmi Watch 6", redmi.address, "7f3a9c210b8e44d1a6c23e905b7d18f4"),
+                    MiAccount.AccountWatch("Xiaomi Smart Band 9", "5C:E5:0C:12:34:56", "00112233445566778899aabbccddeeff"),
+                ),
+            ),
+        ),
+    )
+
+    /** A stand-in for the captcha picture the account site sends. */
+    private fun captchaPng(): ByteArray {
+        val bitmap = android.graphics.Bitmap.createBitmap(132, 48, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bitmap)
+        canvas.drawColor(android.graphics.Color.WHITE)
+        val paint = android.graphics.Paint().apply { color = android.graphics.Color.rgb(40, 60, 140); textSize = 34f; isAntiAlias = true; textSkewX = -0.25f }
+        canvas.drawText("x7kQ", 18f, 36f, paint)
+        paint.strokeWidth = 2f
+        canvas.drawLine(6f, 30f, 126f, 14f, paint)
+        return java.io.ByteArrayOutputStream().also { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+    }
+
+    @Test fun xiaomi_wrong_key() = xiaomi(
+        "51_xiaomi_wrong_key",
+        XiaomiSetupState(saved = redmiSaved, bridge = XiaomiBridge.Status(XiaomiBridge.Phase.FAILED, code = "wrong_key")),
+    )
+
+    @Test fun xiaomi_install() = xiaomi(
+        "52_xiaomi_install",
+        XiaomiSetupState(saved = redmiSaved, bridge = XiaomiBridge.Status(XiaomiBridge.Phase.CONNECTED, appInstalled = false, battery = 82, installProgress = 0.46f)),
+    )
+
+    @Test fun xiaomi_done() = xiaomi(
+        "53_xiaomi_done",
+        XiaomiSetupState(
+            saved = redmiSaved, linked = true,
+            bridge = XiaomiBridge.Status(XiaomiBridge.Phase.CONNECTED, appInstalled = true, battery = 82),
+            log = listOf("09:21:04 connecting to Redmi Watch 6 7C2E", "09:21:05 protocol version: 2", "09:21:06 authenticated", "09:21:06 FullSkat Lite is installed"),
+        ),
+        toEnd = true,
+    )
+
+    @Test fun xiaomi_update() = xiaomi(
+        "55_xiaomi_update",
+        XiaomiSetupState(saved = redmiSaved, linked = true, bridge = XiaomiBridge.Status(XiaomiBridge.Phase.CONNECTED, appInstalled = true, appOutdated = true, battery = 82)),
+    )
+
+    @Config(qualifiers = "+ru")
+    @Test fun xiaomi_link_ru() = xiaomi(
+        "54_xiaomi_link_ru",
+        XiaomiSetupState(saved = redmiSaved, bridge = XiaomiBridge.Status(XiaomiBridge.Phase.CONNECTED, appInstalled = true, battery = 64)),
+    )
 
     // Stage 1: pair (a new watch; the how-to is open until the watch shows up on the Wi-Fi).
     @Test fun install_pair_first() = installer("30_install_pair_first", InstallerState(bundled = bundled))

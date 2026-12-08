@@ -20,7 +20,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -30,8 +32,6 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -52,7 +52,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.fullskat.core.ServerEndpoint
 import com.fullskat.core.session.SessionState
 import com.fullskat.core.ui.theme.Ember
 import com.fullskat.phone.BuildConfig
@@ -71,6 +70,8 @@ fun SettingsScreen(
     onLinkWatch: () -> Unit,
     onDevices: () -> Unit,
     onInstallWatch: () -> Unit,
+    onCodexAccounts: () -> Unit = {},
+    onGateway: () -> Unit = {},
 ) {
     val session by vm.session.collectAsStateWithLifecycle()
     var choosingEffort by remember { mutableStateOf(false) }
@@ -112,24 +113,6 @@ fun SettingsScreen(
                     onClick = { choosingEffort = true },
                 )
             }
-            item {
-                SwitchRow(
-                    title = stringResource(R.string.settings_web_search),
-                    subtitle = stringResource(if (s.info.webSearch) R.string.settings_web_search_desc else R.string.settings_off_on_server),
-                    checked = s.webSearch,
-                    enabled = s.info.webSearch,
-                    onChange = vm::setWebSearch,
-                )
-            }
-            item {
-                SwitchRow(
-                    title = stringResource(R.string.settings_figures),
-                    subtitle = stringResource(if (s.info.figures) R.string.settings_figures_desc else R.string.settings_off_on_server),
-                    checked = s.figures,
-                    enabled = s.info.figures,
-                    onChange = vm::setFigures,
-                )
-            }
 
             item { SectionHeader(stringResource(R.string.settings_devices)) }
             item {
@@ -163,13 +146,38 @@ fun SettingsScreen(
                 )
             }
 
+            if (s.owner) {
+                // Only the account that set the server up manages it: its Codex LB accounts and the AI gateway.
+                item { SectionHeader(stringResource(R.string.settings_server)) }
+                item {
+                    ListItem(
+                        leadingContent = { RowIcon(vector = Icons.Default.Person) },
+                        headlineContent = { Text(stringResource(R.string.codex_title)) },
+                        supportingContent = { Text(stringResource(R.string.codex_row_desc)) },
+                        trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Ember.label) },
+                        colors = listColors(),
+                        modifier = Modifier.clickable(onClick = onCodexAccounts),
+                    )
+                }
+                item {
+                    ListItem(
+                        leadingContent = { RowIcon(vector = Icons.Default.Build) },
+                        headlineContent = { Text(stringResource(R.string.gateway_title)) },
+                        supportingContent = { Text(stringResource(R.string.gateway_row_desc)) },
+                        trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Ember.label) },
+                        colors = listColors(),
+                        modifier = Modifier.clickable(onClick = onGateway),
+                    )
+                }
+            }
+
             item { SectionHeader(stringResource(R.string.settings_about)) }
             item {
                 ListItem(
                     leadingContent = { RowIcon(vector = Icons.Default.Info) },
                     headlineContent = { Text(s.serverName ?: stringResource(R.string.app_name)) },
                     supportingContent = {
-                        Text(stringResource(R.string.settings_server_version, ServerEndpoint.URL.removePrefix("https://"), BuildConfig.VERSION_NAME))
+                        Text(stringResource(R.string.settings_server_version, vm.serverAddress, BuildConfig.VERSION_NAME))
                     },
                     colors = listColors(),
                 )
@@ -227,25 +235,6 @@ private fun NavRow(title: String, value: String, onClick: () -> Unit, enabled: B
         modifier = Modifier.clickable(enabled = enabled, onClick = onClick),
     )
 }
-
-@Composable
-private fun SwitchRow(title: String, subtitle: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
-    ListItem(
-        headlineContent = { Text(title) },
-        supportingContent = { Text(subtitle) },
-        trailingContent = {
-            Switch(
-                checked = checked,
-                onCheckedChange = null,
-                enabled = enabled,
-                colors = SwitchDefaults.colors(checkedThumbColor = Ember.onAccent, checkedTrackColor = Ember.accent),
-            )
-        },
-        colors = listColors(),
-        modifier = Modifier.selectable(selected = checked, enabled = enabled, role = Role.Switch) { onChange(!checked) },
-    )
-}
-
 @Composable
 internal fun effortName(effort: String): String = when (effort) {
     "low" -> stringResource(R.string.effort_low)

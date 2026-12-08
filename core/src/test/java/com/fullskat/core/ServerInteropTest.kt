@@ -4,7 +4,6 @@ import com.fullskat.core.net.ApiClient
 import com.fullskat.core.net.ApiException
 import com.fullskat.core.net.ChatEvent
 import com.fullskat.core.net.ChatRequest
-import com.fullskat.core.net.LinkStatus
 import com.fullskat.core.net.LiveEvent
 import com.fullskat.core.net.Prefs
 import kotlinx.coroutines.async
@@ -24,7 +23,7 @@ import java.util.UUID
 import javax.imageio.ImageIO
 
 /**
- * The Kotlin client against the real Python server (protocol v2): a phone signs up, a watch links with a code,
+ * The Kotlin client against the real Python server (protocol v2): a phone signs up and adds its watch,
  * the phone asks with a photo, the watch syncs the dialog, preferences travel back, unlinking ends the watch's
  * session. Needs a running server with a scripted model:
  *
@@ -56,24 +55,16 @@ class ServerInteropTest {
         assertEquals("phone", phone.device.kind)
         assertTrue(phone.info.models.isNotEmpty())
 
-        // 2. a watch shows a code, the phone enters it, the watch's long-poll returns its session
-        val start = api.linkStart(watchId, "Galaxy Watch7", "watch")
-        assertEquals(6, start.code.length)
-        assertTrue(start.code.all { it in "ABCDEFGHJKLMNPQRSTUVWXYZ23456789" })
-        assertTrue(start.expiresIn in 1..30)
-        val claimed = api.linkClaim(phone.token, start.code.lowercase()) // case does not matter
-        assertEquals(watchId, claimed.id)
-        val linked = withTimeout(30_000) {
-            var st = api.linkStatus(start.linkId, waitSec = 2)
-            while (st !is LinkStatus.Linked) st = api.linkStatus(start.linkId, waitSec = 2)
-            st
-        }
-        val watch = linked.session
+        // 2. the phone adds its watch and gets the watch's session (it hands it over through the data layer)
+        val watch = api.addDevice(phone.token, watchId, "Galaxy Watch7", "watch")
         assertEquals(phone.user.id, watch.user.id)
         assertEquals("watch", watch.device.kind)
+        assertEquals(watchId, watch.device.id)
+        assertTrue(watch.info.models.isNotEmpty())
         assertEquals(setOf("phone", "watch"), api.devices(phone.token).map { it.kind }.toSet())
-        val wrong = runCatching { api.linkClaim(phone.token, "AAAAAA") }.exceptionOrNull()
-        assertTrue("a wrong code is NotFound, got $wrong", wrong is ApiException.NotFound)
+        assertEquals(true, api.me(phone.token).owner) // the first account owns the server
+        val itself = runCatching { api.addDevice(phone.token, phoneId, "x", "phone") }.exceptionOrNull()
+        assertTrue("a device cannot add itself, got $itself", itself is ApiException.Server && itself.status == 400)
 
         // 3. the phone asks with a photo; the answer streams with thinking and a figure
         val photo = api.uploadAttachment(phone.token, jpeg(), "image/jpeg")

@@ -27,8 +27,6 @@ data class Settings(
     val supportedEfforts: List<String>?,
     val defaultEffort: String?,
     val effectiveEffort: String?,
-    val webSearch: Boolean,
-    val figures: Boolean,
     val haptics: Boolean,
 )
 
@@ -48,8 +46,6 @@ class SettingsRepository(private val context: Context, private val session: Sess
             supportedEfforts = s.supportedEfforts,
             defaultEffort = s.defaultEffort,
             effectiveEffort = s.effectiveEffort,
-            webSearch = s.webSearch,
-            figures = s.figures,
             haptics = p[Keys.HAPTICS] ?: true,
         )
     }

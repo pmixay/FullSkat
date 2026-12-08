@@ -1,4 +1,5 @@
-"""FastAPI application: accounts, code linking, sync, attachments and the chat relay (see docs/PROTOCOL.md)."""
+"""FastAPI application: accounts, devices, sync, attachments, the chat relay and the owner's server settings
+(see docs/PROTOCOL.md)."""
 
 from __future__ import annotations
 
@@ -19,10 +20,10 @@ from .answers import SAVE_INTERVAL, AnswerManager
 from .api import ApiError, describe_validation
 from .config import Settings, load_settings
 from .events import EventHub
-from .linking import Waiters
+from .gateway import GATEWAY_KEY, apply_gateway
 from .llm import create_llm
 from .ratelimit import PairLimiter, SlidingWindowLimiter
-from .routes import accounts, chat, data, media
+from .routes import accounts, admin, chat, data, media
 from .store import Store, StoreError
 
 log = logging.getLogger(__name__)
@@ -45,7 +46,7 @@ def _error_response(status_code: int, code: str, message: str, headers: dict[str
 
 
 def create_app(settings: Settings | None = None, *, clock: Callable[[], float] | None = None) -> FastAPI:
-    """Build the app. `clock` (unix seconds) is injectable so tests can move time (link codes, timestamps)."""
+    """Build the app. `clock` (unix seconds) is injectable so tests can move time (rate limits, timestamps)."""
     settings = settings or load_settings()
     clock = clock or time.time
     store = Store(settings.data_dir / "fullskat.db", clock=clock)
@@ -72,21 +73,18 @@ def create_app(settings: Settings | None = None, *, clock: Callable[[], float] |
 
     app = FastAPI(title="FullSkat server", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     http = httpx.AsyncClient(timeout=httpx.Timeout(10.0, read=120.0))
-    app.state.settings = settings
+    app.state.base_settings = settings  # from the environment; the owner's gateway setting is applied on top
     app.state.clock = clock
     app.state.http = http
     app.state.store = store
-    app.state.llm = create_llm(settings, http)
+    app.state.llm_factory = create_llm
+    apply_gateway(app, store.get_meta_now(GATEWAY_KEY))
     app.state.hub = EventHub()
-    app.state.link_waiters = Waiters()
     app.state.answers = AnswerManager()
     app.state.timing = Timing()
     app.state.passcode_lock = asyncio.Lock()
     app.state.register_limiter = PairLimiter(settings.pair_per_min, settings.pair_lock_failures, settings.pair_lock_minutes)
-    app.state.link_start_limiter = SlidingWindowLimiter(settings.link_start_per_min, None)
-    app.state.claim_limiter = PairLimiter(
-        settings.link_claim_per_min, settings.link_claim_lock_failures, settings.link_claim_lock_minutes
-    )
+    app.state.device_add_limiter = SlidingWindowLimiter(settings.device_add_per_min, None)
     app.state.chat_limiter = SlidingWindowLimiter(settings.chat_per_min, settings.chat_per_day)
     app.state.upload_limiter = SlidingWindowLimiter(None, None, per_hour=settings.uploads_per_hour)
 
@@ -112,6 +110,6 @@ def create_app(settings: Settings | None = None, *, clock: Callable[[], float] |
         log.exception("Unhandled error", exc_info=exc)
         return _error_response(500, "internal_error", "internal server error")
 
-    for module in (accounts, data, chat, media):
+    for module in (accounts, admin, data, chat, media):
         app.include_router(module.router)
     return app

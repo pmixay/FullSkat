@@ -3,12 +3,13 @@ package com.fullskat.watch
 import android.app.Application
 import android.content.Context
 import com.fullskat.core.FullSkatCore
-import com.fullskat.core.ServerEndpoint
 import com.fullskat.core.net.DeviceKind
-import com.fullskat.watch.audio.AudioCapture
+import com.fullskat.core.audio.AudioCapture
 import com.fullskat.watch.data.prefs.SettingsRepository
 import com.fullskat.watch.domain.AssistantTurn
-import com.fullskat.watch.speech.LocalSpeech
+import com.fullskat.watch.link.PhoneLink
+import com.fullskat.watch.ui.AppViewModel
+import com.fullskat.core.speech.LocalSpeech
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -19,7 +20,10 @@ class AppContainer(val appContext: Context) {
     private val context: Context get() = appContext
 
     /** Account, synced dialogs, chat and attachments, shared with the phone app's code. */
-    val core: FullSkatCore by lazy { FullSkatCore(context, ServerEndpoint.URL, DeviceKind.WATCH) }
+    val core: FullSkatCore by lazy { FullSkatCore(context, DeviceKind.WATCH) }
+
+    /** Linking with the phone (the only setup): the phone hands over the server and this watch's session. */
+    val phoneLink: PhoneLink by lazy { PhoneLink(context, core, AppViewModel::deviceName) }
     val settings: SettingsRepository by lazy { SettingsRepository(context, core.session) }
     val speech: LocalSpeech by lazy { LocalSpeech(context) }
     val audioCapture: AudioCapture by lazy { AudioCapture() }

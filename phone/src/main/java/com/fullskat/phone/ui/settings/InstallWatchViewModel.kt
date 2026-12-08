@@ -18,6 +18,7 @@ import com.fullskat.phone.watchinstall.BundledApk
 import com.fullskat.phone.watchinstall.BundledWatchApk
 import com.fullskat.phone.watchinstall.InstallError
 import com.fullskat.phone.watchinstall.InstallOutcome
+import com.fullskat.phone.watchinstall.LEGACY_WATCH_PACKAGE
 import com.fullskat.phone.watchinstall.PairedWatch
 import com.fullskat.phone.watchinstall.PairedWatchStore
 import com.fullskat.phone.watchinstall.WatchAdb
@@ -511,6 +512,8 @@ class InstallWatchViewModel(app: PhoneContainer) : ViewModel(), InstallerActions
                 when (outcome) {
                     InstallOutcome.Success -> {
                         val version = runCatching { adb.installedVersion() }.getOrNull() ?: bundled.version
+                        // The old watch app (its own package, linked with a code) would sit next to this one.
+                        runCatching { adb.uninstall(LEGACY_WATCH_PACKAGE) }
                         state = state.copy(install = InstallStatus.Opening)
                         val opened = runCatching { adb.launchApp() }.getOrDefault(false)
                         state = state.copy(install = InstallStatus.Done(version, relink = removed || info.installed == null, opened = opened))

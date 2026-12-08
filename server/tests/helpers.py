@@ -111,6 +111,14 @@ async def token_for(client: AsyncClient, **overrides: Any) -> str:
     return (await register(client, **overrides))["token"]
 
 
+async def add_watch(client: AsyncClient, phone_token: str, device_id: str = "watch-1", **extra: Any) -> dict[str, Any]:
+    """The phone adds its watch (POST /v1/devices); the watch's session, token included."""
+    body = {"device_id": device_id, "device_name": "Watch", "device_kind": "watch", **extra}
+    response = await client.post("/v1/devices", json=body, headers=bearer(phone_token))
+    assert response.status_code in (200, 201), response.text
+    return response.json()
+
+
 def bearer(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 

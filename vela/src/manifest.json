@@ -1,0 +1,49 @@
+{
+  "package": "com.fullskat.phone",
+  "name": "FullSkat",
+  "versionName": "1.0.0",
+  "versionCode": 1,
+  "minPlatformVersion": 1200,
+  "icon": "/common/logo.png",
+  "deviceTypeList": [
+    "watch"
+  ],
+  "features": [
+    {
+      "name": "system.router"
+    },
+    {
+      "name": "system.interconnect"
+    },
+    {
+      "name": "system.vibrator"
+    },
+    {
+      "name": "system.app"
+    }
+  ],
+  "config": {
+    "logLevel": "off",
+    "designWidth": 432
+  },
+  "router": {
+    "entry": "pages/index",
+    "pages": {
+      "pages/index": {
+        "component": "index"
+      },
+      "pages/chat": {
+        "component": "chat"
+      },
+      "pages/settings": {
+        "component": "settings"
+      },
+      "pages/pick": {
+        "component": "pick"
+      }
+    }
+  },
+  "display": {
+    "backgroundColor": "#121212"
+  }
+}

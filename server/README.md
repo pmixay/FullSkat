@@ -1,7 +1,7 @@
 # FullSkat server
 
 The server half of FullSkat: a phone app (the core: sign-up, text, voice and photos) and a Wear OS watch
-app (voice, linked to a phone account with a code). Both apps recognize speech on the device, so the server
+app (voice, linked to a phone account by the phone itself, over the Wear OS data layer). Both apps recognize speech on the device, so the server
 never receives audio. It holds the API keys and relays chat to the Claude API, OpenRouter, the Kimi Code
 platform and OpenAI Responses gateways such as Codex LB (any of them, at the same time), and it keeps every
 person's dialogs, images and preferences, so all their devices see the same conversations.
@@ -39,12 +39,15 @@ belongs to one user and has its own token.
   invitation: whoever knows it can create an account. The server starts without one; the **very first
   sign-up sets it** (`first_setup: true`), every later one must match it. Registering a known `device_id`
   again returns that device's account with a fresh token.
-* **Linking** a watch (or a second phone) uses a code: the new device calls `POST /v1/link/start` and shows a
-  6-character code that changes every 30 seconds (`ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, no 0/O or 1/I); the
-  signed-in phone types it (`POST /v1/link/claim`) and the new device, long-polling `GET /v1/link/status`,
-  receives its token at once. Codes are HMAC-SHA256 of a server secret (generated on first start, kept in
-  the database), the link and the 30-second window; the previous window's code still works for the first 5
-  seconds after a rotation, and a pending link expires after 10 minutes without a poll.
+* **Linking** a watch needs no code: the signed-in phone adds it to its account (`POST /v1/devices` with
+  the watch's `device_id` and name) and hands the token to the watch over the Wear OS data layer. Adding a
+  known device again replaces its token. The old code linking (`/v1/link/*`) answers `410 gone`.
+* **The owner** is the account that set the server up (the first sign-up, or on an upgraded database the
+  oldest account with a phone). Only the owner may use the admin API: the AI gateway
+  (`GET/PUT /v1/admin/gateway`, stored in the database, applied at once on top of the `OPENAI_*`
+  settings) and the server's own Codex LB (`/v1/admin/codex/...`: accounts with their limits, sign-in by
+  device code or link, pause, resume, remove), reached at `CODEX_LB_URL`. Without `CODEX_LB_URL` those
+  answer `404 not_configured`; a gateway on another machine is then just an OpenAI endpoint, not managed.
 * **Devices** are listed with `GET /v1/devices` and unlinked with `DELETE /v1/devices/{id}`; the device's
   token stops working at once and its open event stream gets `revoked`.
 
@@ -60,7 +63,7 @@ server_fullskat-data`).
 once. Its passcode becomes the server passcode, and every token it issued becomes a watch device of a user
 named "Owner", so watches with the old app keep working (they use the old, stateless chat shape, which is
 still supported). The file is renamed to `state.json.migrated`. `POST /v1/pair` answers `410 gone`: new
-watches link with a code.
+watches are linked from the phone.
 
 ## Sync, live events and chat
 
@@ -93,8 +96,8 @@ deleted when the last message using it is deleted.
 Everything lives in `DATA_DIR`:
 
 * `fullskat.db`: SQLite (WAL mode, so also `fullskat.db-wal` and `fullskat.db-shm` while it runs) with the
-  passcode hash, users, devices (token hashes), pending links, dialogs, messages, attachment records,
-  preferences and the link secret. The schema version is kept in the database and migrated on start; a
+  passcode hash, users, devices (token hashes), dialogs, messages, attachment records, preferences and
+  `server_meta` (the owner, the gateway set from the app). The schema version is kept in the database and migrated on start; a
   database from a newer server is refused.
 * `attachments/<user_id>/<id>.jpg` and `<id>.thumb.jpg`: the images.
 
@@ -113,7 +116,10 @@ from zero.
 
 ## Putting it behind HTTPS
 
-The apps should talk to the server over HTTPS. Any reverse proxy works; Caddy gets a certificate
+The apps only talk to HTTPS servers. The phone app's VDS installer sets the server up with its own
+self-signed certificate (`SSL_CERTFILE`, `SSL_KEYFILE`: uvicorn serves TLS itself on port 8443); the app
+shows its SHA-256 fingerprint and pins it. With a domain, a reverse proxy with a public certificate is the
+other way; any reverse proxy works; Caddy gets a certificate
 automatically and streams SSE without extra configuration:
 
 ```
@@ -127,7 +133,7 @@ When a proxy sits in front, set `TRUST_PROXY_HEADERS=true` so the per-IP limits 
 IP.
 
 With nginx, add `proxy_http_version 1.1;`, `proxy_buffering off;` (for SSE), a `proxy_read_timeout` above
-30 s (the link long-poll waits up to 25 s, event streams ping every 25 s) and `client_max_body_size 10m;`
+30 s (event streams ping every 25 s) and `client_max_body_size 10m;`
 (uploads) to the location block.
 
 ## Rate limits
@@ -135,8 +141,7 @@ With nginx, add `proxy_http_version 1.1;`, `proxy_buffering off;` (for SSE), a `
 | What | Key | Default |
 | --- | --- | --- |
 | Sign-up | client IP | `PAIR_PER_MIN=5`, lock after `PAIR_LOCK_FAILURES=10` wrong passcodes for `PAIR_LOCK_MINUTES=15` |
-| Link start | client IP | `LINK_START_PER_MIN=20` |
-| Link claim | user | `LINK_CLAIM_PER_MIN=10`, lock after `LINK_CLAIM_LOCK_FAILURES=5` wrong codes for `LINK_CLAIM_LOCK_MINUTES=5` |
+| Adding a watch | user | `DEVICE_ADD_PER_MIN=10` |
 | Chat | user (all devices) | `CHAT_PER_MIN=20`, `CHAT_PER_DAY=500` |
 | Uploads | user | `UPLOADS_PER_HOUR=60` |
 
@@ -272,7 +277,7 @@ pages its search consulted, requested with `include: ["web_search_call.action.so
 a request, but can never turn it on when the operator disabled it. Likewise a client may send
 `"effort"` per request to override the model's default (see Efforts above).
 Requests that leave these out use the user's preferences (`/v1/prefs`), then the server defaults, which
-are reported as `effort` and `web_search` in the sign-up, link and `/v1/me` responses.
+are reported as `effort` and `web_search` in the sign-up, device and `/v1/me` responses.
 
 ## Cost notes
 
@@ -289,6 +294,17 @@ are reported as `effort` and `web_search` in the sign-up, link and `/v1/me` resp
 ## Environment variables
 
 See [`.env.example`](.env.example) for the full list with defaults and comments.
+
+## Installing from the phone
+
+On first launch the phone app offers **Install FullSkat on a VDS**: with the machine's IP, a username and a
+password (root, or a user with sudo) it connects over SSH and runs the scripts in
+[`phone/src/main/assets/setup/`](../phone/src/main/assets/setup/): system packages and
+[uv](https://docs.astral.sh/uv/), this server in `/opt/fullskat` (a Python 3.12 venv, its own `fullskat`
+user), a self-signed certificate, and the `fullskat` systemd service on port 8443 with
+`/etc/fullskat/fullskat.env`. The server code travels inside the app (`fullskat-server.tar.gz`). It can then
+install Codex LB (Python 3.13 venv in `/opt/codex-lb`, the `codex-lb` service on `127.0.0.1:2455`) and point
+the server at it (`CODEX_LB_URL`, `OPENAI_BASE_URL`). The password is not stored.
 
 ## Local Codex LB deployment
 
