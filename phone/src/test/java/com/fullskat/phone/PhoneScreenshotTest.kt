@@ -702,9 +702,10 @@ val area = PI * r * r // 28.27
     @Test fun xiaomi_log_pair() = xiaomi(
         "59_xiaomi_log_pair",
         XiaomiSetupState(
-            watches = listOf(redmi), selected = redmi.address, miLogOpen = true,
-            miLog = MiFitnessLog.State(MiFitnessLog.Phase.NEEDS_PAIRING, debugging = true),
+            watches = listOf(redmi), selected = redmi.address, miLogOpen = true, pairCode = "4829",
+            miLog = MiFitnessLog.State(MiFitnessLog.Phase.NEEDS_PAIRING, debugging = true, pairingOpen = true),
         ),
+        toEnd = true,
     )
 
     @Test fun xiaomi_log_found() = xiaomi(

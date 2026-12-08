@@ -46,7 +46,11 @@ object MiPairingNotification {
             val input = RemoteInput.Builder(INPUT).setLabel(context.getString(R.string.xm_log_notif_input)).build()
             builder.addAction(
                 NotificationCompat.Action.Builder(R.drawable.ic_watch, context.getString(R.string.xm_log_notif_action), reply)
-                    .addRemoteInput(input).setAllowGeneratedReplies(false).build(),
+                    .addRemoteInput(input)
+                    .setAllowGeneratedReplies(false)
+                    .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+                    .setShowsUserInterface(false)
+                    .build(),
             )
         }
         @Suppress("MissingPermission") // checked above

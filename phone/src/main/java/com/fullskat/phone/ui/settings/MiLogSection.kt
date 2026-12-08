@@ -1,6 +1,7 @@
 package com.fullskat.phone.ui.settings
 
 import android.content.Intent
+import android.os.Bundle
 import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -14,6 +15,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.Button
@@ -21,6 +24,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,6 +34,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.fullskat.core.ui.theme.Ember
 import com.fullskat.phone.R
@@ -66,10 +72,7 @@ internal fun ColumnScope.MiLogSection(state: XiaomiSetupState, actions: XiaomiAc
         Bullet(stringResource(R.string.xm_log_step2))
         Bullet(stringResource(R.string.xm_log_step3))
         Spacer(Modifier.height(4.dp))
-        OutlinedButton(onClick = {
-            runCatching { context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                .onFailure { context.startActivity(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-        }) { Text(stringResource(R.string.xm_log_dev_options)) }
+        OutlinedButton(onClick = { openWirelessDebugging(context) }) { Text(stringResource(R.string.xm_log_dev_options)) }
         Spacer(Modifier.height(8.dp))
 
         val busy = log.phase in listOf(MiFitnessLog.Phase.LOOKING, MiFitnessLog.Phase.PAIRING, MiFitnessLog.Phase.READING)
@@ -85,6 +88,30 @@ internal fun ColumnScope.MiLogSection(state: XiaomiSetupState, actions: XiaomiAc
                 if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Ember.accent)
                 Text(status, style = MaterialTheme.typography.bodyMedium, color = Ember.label, modifier = Modifier.weight(1f))
             }
+        }
+        if (log.phase == MiFitnessLog.Phase.NEEDS_PAIRING || log.phase == MiFitnessLog.Phase.PAIRING) {
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = state.pairCode,
+                    onValueChange = actions::setPairCode,
+                    label = { Text(stringResource(R.string.xm_log_code)) },
+                    singleLine = true,
+                    enabled = log.phase == MiFitnessLog.Phase.NEEDS_PAIRING,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { actions.pairWithCode() }),
+                    modifier = Modifier.weight(1f),
+                )
+                Button(onClick = actions::pairWithCode, enabled = state.pairCode.length == 6 && log.phase == MiFitnessLog.Phase.NEEDS_PAIRING) {
+                    Text(stringResource(R.string.xm_log_pair_button))
+                }
+            }
+            Text(
+                stringResource(if (log.pairingOpen) R.string.xm_log_code_ready else R.string.xm_log_code_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (log.pairingOpen) Ember.accent else Ember.label,
+            )
         }
         if (log.phase == MiFitnessLog.Phase.NEEDS_PAIRING && log.error == "pairing") {
             Spacer(Modifier.height(4.dp))
@@ -120,6 +147,20 @@ internal fun ColumnScope.MiLogSection(state: XiaomiSetupState, actions: XiaomiAc
             }
         }
     }
+}
+
+/**
+ * Developer options with Wireless debugging highlighted, beside FullSkat when the phone is in split screen (its pairing
+ * dialog stays open while it is visible, so its code can be typed into FullSkat).
+ */
+private fun openWirelessDebugging(context: android.content.Context) {
+    val highlight = Bundle().apply { putString(":settings:fragment_args_key", "toggle_adb_wireless") }
+    val intent = Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+        .putExtra(":settings:fragment_args_key", "toggle_adb_wireless")
+        .putExtra(":settings:show_fragment_args", highlight)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+    runCatching { context.startActivity(intent) }
+        .onFailure { runCatching { context.startActivity(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
 }
 
 @Composable

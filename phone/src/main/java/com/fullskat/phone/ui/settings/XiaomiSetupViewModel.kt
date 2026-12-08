@@ -50,6 +50,8 @@ data class XiaomiSetupState(
     val miLog: MiFitnessLog.State = MiFitnessLog.State(),
     /** The key in the field came from Mi Fitness's log. */
     val keyFromLog: Boolean = false,
+    /** The wireless-debugging pairing code typed into FullSkat (Settings beside it, in split screen or a window). */
+    val pairCode: String = "",
 ) {
     val keyValid: Boolean get() = XiaomiStore.parseKey(key) != null
 }
@@ -85,6 +87,8 @@ interface XiaomiActions {
 
     fun openMiLog(open: Boolean) {}
     fun readMiLog() {}
+    fun setPairCode(text: String) {}
+    fun pairWithCode() {}
     fun useLogKey(key: MiFitnessLog.LogKey) {}
     fun openAccount(open: Boolean) {}
     fun setAccountUser(text: String) {}
@@ -171,6 +175,17 @@ class XiaomiSetupViewModel(private val app: PhoneContainer) : ViewModel(), Xiaom
     }
 
     override fun readMiLog() = app.miLog.start()
+
+    override fun setPairCode(text: String) {
+        state = state.copy(pairCode = text.filter(Char::isDigit).take(6))
+    }
+
+    override fun pairWithCode() {
+        val code = state.pairCode
+        if (code.length != 6) return
+        state = state.copy(pairCode = "")
+        app.miLog.pairingCode(code)
+    }
 
     override fun useLogKey(key: MiFitnessLog.LogKey) {
         key.mac?.let { mac -> state.watches.firstOrNull { MiAccount.sameAddress(it.address, mac) } }?.let { state = state.copy(selected = it.address) }

@@ -52,9 +52,11 @@ open `Android/data` since Android 11, but the phone's shell user can. So FullSka
 1. The user opens Mi Fitness once so it syncs, and turns on Developer options → Wireless debugging (on Xiaomi phones
    also "USB debugging (Security settings)").
 2. FullSkat finds the phone's own `_adb-tls-connect._tcp` service by mDNS and connects to it at 127.0.0.1. The first
-   time, it is not paired: FullSkat posts a notification with a reply field. The user opens "Pair device with pairing
-   code" and types the code into that notification, because leaving the pairing dialog would cancel it. FullSkat
-   pairs with the `_adb-tls-pairing._tcp` service and connects. The pairing is kept for later.
+   time, it is not paired. Settings closes its "Pair device with pairing code" dialog (and cancels the pairing) when
+   it is no longer visible, so the code is typed into FullSkat with both apps on screen: split screen, or one of them
+   in a floating window. "Open Wireless debugging" opens it highlighted, beside FullSkat where the phone allows. A
+   notification with a reply field takes the code too, but some phones (seen on HyperOS) show no text field there.
+   FullSkat pairs with the `_adb-tls-pairing._tcp` service and connects. The pairing is kept for later.
 3. It greps the newest 40 key lines of every `*.log*` file under `Android/data/{com.xiaomi.wearable,com.mi.health}/
    files/log`. If there is none, for example on Android 16 builds that refuse the shell these files, it greps
    `logcat -d`, where Mi Fitness also prints the key while it syncs. Keys named `encryptKey`/`authKey` come before

@@ -62,7 +62,8 @@ class MiFitnessLog(context: Context, deviceName: String, private val scope: Coro
                 if (work?.isActive == true) return@collect
                 val phase = _state.value.phase
                 when {
-                    pairing != null && code != null && phase == Phase.NEEDS_PAIRING -> work = scope.launch { pair(pairing.port, connect?.port) }
+                    pairing != null && code != null && phase in listOf(Phase.LOOKING, Phase.NEEDS_PAIRING) ->
+                        work = scope.launch { pair(pairing.port, connect?.port) }
                     connect != null && phase == Phase.LOOKING -> work = scope.launch { connectAndRead(connect.port) }
                 }
             }
