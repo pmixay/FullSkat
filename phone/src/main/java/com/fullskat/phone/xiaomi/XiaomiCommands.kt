@@ -104,15 +104,21 @@ object XiaomiCommands {
         }
 
     /**
-     * The bytes a quick app sent to the phone, if [c] carries any. Which subtype the watch uses for that is not
-     * documented anywhere: any type-20 command with a message part (field 9) or a payload counts.
+     * The bytes a quick app sent to the phone, if [c] carries any. Which subtype and field the watch uses for that is
+     * not documented anywhere: the message part of `RpkMessage` (22.9.2) is read first, then any value anywhere in a
+     * type-20 command that reads as a FullSkat Lite message (`{"t"}`, `{"m"}` or `{"data":{"m"}}`). A message part
+     * addressed to another app is never read.
      */
     fun appPayload(c: Command, appId: String): ByteArray? {
         if (c.type != Command.RPK) return null
-        val rpk = c.body.message(22) ?: return null
-        val msg = rpk.message(9) ?: return null
-        val from = msg.message(1)?.string(1)
+        val msg = c.body.message(22)?.message(9)
+        val from = msg?.message(1)?.string(1)
         if (from != null && from != appId) return null
-        return msg.bytes(2)
+        msg?.bytes(2)?.let { return it }
+        if (c.subtype in QUIET_RPK) return null // replies the phone asked for: app lists, install answers
+        return c.body.allBytes().firstOrNull { QuickAppChannel.decode(it) != null }
     }
+
+    /** Type-20 replies that never carry a quick app's message. */
+    private val QUIET_RPK = setOf(0, 1, 2, 3)
 }

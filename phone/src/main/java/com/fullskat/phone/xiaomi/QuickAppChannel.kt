@@ -16,7 +16,14 @@ class QuickAppChannel(private val link: XiaomiLink, val appId: String, private v
     /** What the quick app sends, decoded to its JSON message. */
     val messages: Flow<JSONObject> = link.commands.mapNotNull { c ->
         onCommand(c)
-        XiaomiCommands.appPayload(c, appId)?.let(::decode)
+        val message = XiaomiCommands.appPayload(c, appId)?.let(::decode)
+        when {
+            message != null -> log("watch ${c.type}/${c.subtype}: ${message.optString("t")}")
+            // Anything else the watch says about quick apps goes to Details: the format the firmware uses for app
+            // messages is not documented, and this is how a different one shows up.
+            c.type == Command.RPK && c.subtype !in setOf(0, 1, 2, 3) -> log("quick app ${c.type}/${c.subtype}: ${c.body.toString().take(300)}")
+        }
+        message
     }
 
     private fun onCommand(c: Command) {
@@ -25,8 +32,6 @@ class QuickAppChannel(private val link: XiaomiLink, val appId: String, private v
             6 -> open = true
             2 -> { sha = null; open = false } // (re)installed: a new package hash
             7 -> open = false
-            0, 1, 3, 8 -> Unit
-            else -> log("quick app: $c")
         }
     }
 
@@ -43,6 +48,7 @@ class QuickAppChannel(private val link: XiaomiLink, val appId: String, private v
             val launched = link.expect(Command.RPK, 6)
             link.send(XiaomiCommands.rpkOpen(appId, s))
             open = withTimeoutOrNull(5_000) { launched.await() } != null
+            if (open) log("app channel open")
             if (!open) {
                 launched.cancel()
                 log("no launch answer; sending anyway")
@@ -50,6 +56,8 @@ class QuickAppChannel(private val link: XiaomiLink, val appId: String, private v
             }
         }
         link.send(XiaomiCommands.rpkMessage(appId, s, message.toString().toByteArray(Charsets.UTF_8)))
+        val t = message.optString("t")
+        if (t != "level" && t != "delta" && t != "heard") log("to watch: $t" + if (t == "state") " linked=${message.opt("linked")}" else "")
         return true
     }
 

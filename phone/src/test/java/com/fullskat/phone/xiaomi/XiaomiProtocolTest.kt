@@ -150,4 +150,23 @@ class XiaomiProtocolTest {
         assertEquals("new", QuickAppChannel.decode("""{"data":{"m":"{\"t\":\"new\"}"}}""".toByteArray())!!.getString("t"))
         assertNull(QuickAppChannel.decode("nope".toByteArray()))
     }
+
+    private fun rpk(subtype: Int, body: ProtoWriter.() -> Unit) =
+        Command.parse(ProtoWriter().varint(1, Command.RPK).varint(2, subtype).apply(body).toByteArray())
+
+    @Test fun watchMessagesAreFoundWhereverTheFirmwarePutsThem() {
+        val hello = """{"m":"{\"t\":\"hello\",\"v\":1}"}""".toByteArray()
+        val app = "com.fullskat.phone"
+        // The documented shape: RpkMessage {app {id, sha}, payload} in 22.9.
+        val documented = rpk(8) { message(22) { message(9) { message(1) { string(1, app); bytes(2, ByteArray(20)) }; bytes(2, hello) } } }
+        assertArrayEquals(hello, XiaomiCommands.appPayload(documented, app))
+        // Another subtype and field, as a different firmware might send it.
+        val other = rpk(5) { message(22) { message(11) { message(1) { string(1, app) }; bytes(3, hello) } } }
+        assertEquals("hello", QuickAppChannel.decode(XiaomiCommands.appPayload(other, app)!!)!!.getString("t"))
+        // Another app's message, an app list and a command without a message are never read as FullSkat Lite's.
+        val foreign = rpk(8) { message(22) { message(9) { message(1) { string(1, "com.other") }; bytes(2, hello) } } }
+        assertNull(XiaomiCommands.appPayload(foreign, app))
+        assertNull(XiaomiCommands.appPayload(rpk(0) { message(22) { message(1) { bytes(9, hello) } } }, app))
+        assertNull(XiaomiCommands.appPayload(rpk(6) { message(22) { message(7) { string(1, app) } } }, app))
+    }
 }

@@ -161,9 +161,13 @@ watch (`FakeWatchTest`).
 * **Quick-app messages**:
   - 20/0 lists installed apps (their id and hash are needed below). 20/4 opens the app channel, and the watch answers
     20/6. 20/8 carries one message (`RpkMessage {app, payload}`).
-  - The watch → phone direction is not publicly documented. FullSkat accepts any type-20 command that carries a message
-    part, and reads `{"m":"<json>"}` (what `interconnect.send({data:{m}})` produces) as well as bare JSON.
-  - The setup screen's **Details** shows the link log, which helps if a firmware differs.
+  - The watch → phone direction is not publicly documented. FullSkat reads the message part of `RpkMessage` (22.9.2)
+    first, then any value anywhere in a type-20 command (except the list and install replies) that reads as a FullSkat
+    Lite message: `{"m":"<json>"}` (what `interconnect.send({data:{m}})` produces), `{"data":{"m"}}` or bare JSON.
+    A message part addressed to another app is never read.
+  - The setup screen's **Details** shows the link log: every message from the watch (`watch 20/8: hello`), every
+    message to it (`to watch: state linked=true`), whether the app channel opened, and any other type-20 command in
+    full (`quick app 20/x: {…}`), which is how a firmware that differs shows up.
 
 ## Messages between FullSkat Lite and the phone (`vela/src/common/link.js` ↔ `LiteSession`)
 
@@ -223,7 +227,11 @@ then answer `no_mic` until FullSkat is opened once.
 
 The following could not be confirmed without the hardware. The link log under Details exists to help with them.
 
-- How a Vela firmware delivers quick-app → phone messages. FullSkat accepts any type-20 command with a message part.
+- How a Vela firmware delivers quick-app → phone messages. FullSkat looks for the message anywhere in a type-20 command.
+  If the watch says "link needed" while the phone says linked, Details tells which way fails: no `watch …: hello` lines
+  means the watch's messages do not reach FullSkat (Mi Fitness running again and holding the link is the usual reason,
+  or the firmware refusing an unknown phone app). `watch …: hello` followed by `to watch: state linked=true` means the
+  phone answers and the watch does not take it.
 - Whether 20/7 ("session end") is needed. FullSkat sends it only when closing.
 - Whether the Redmi Watch 6 accepts the toolkit's debug-signed rpk from a third-party client on every firmware. Mi
   Fitness's developer install accepts debug builds.
