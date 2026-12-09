@@ -130,6 +130,8 @@ data class Prefs(
     val effort: String? = null,
     val webSearch: Boolean? = null,
     val figures: Boolean? = null,
+    /** Brief answers: the server asks the model to keep its answers brief. */
+    val brief: Boolean? = null,
 )
 
 data class AttachmentRef(val id: String, val mime: String = "image/jpeg", val width: Int = 0, val height: Int = 0)

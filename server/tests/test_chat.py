@@ -362,3 +362,15 @@ async def test_concurrent_chats_get_unique_sequence_numbers(client: AsyncClient)
     seqs = [o["seq"] for o in synced["dialogs"] + synced["messages"]]
     assert len(seqs) == len(set(seqs)) == 3 + 24
     assert synced["seq"] == max(seqs)
+
+
+async def test_brief_answers_follow_the_shared_setting(client: AsyncClient, app: FastAPI) -> None:
+    token = await token_for(client)
+    app.state.llm = FakeLLM(deltas=["ok"])
+    await client.post("/v1/chat", json=chat_body("q1", message_id="m1", answer_id="a1"), headers=bearer(token))
+    await client.put("/v1/prefs", json={"brief": True}, headers=bearer(token))
+    await client.post("/v1/chat", json=chat_body("q2", message_id="m2", answer_id="a2"), headers=bearer(token))
+    await client.post("/v1/chat", json=chat_body("q3", message_id="m3", answer_id="a3", brief=False), headers=bearer(token))
+    systems = [messages[0]["content"] for messages, _ in app.state.llm.requests]
+    assert ["Keep your answers brief." in s for s in systems] == [False, True, False]
+    assert (await client.put("/v1/prefs", json={"brief": "yes"}, headers=bearer(token))).status_code == 400

@@ -47,6 +47,7 @@ class ChatRequest(BaseModel):
     effort: Effort | None = None
     web_search: bool | None = None
     figures: bool | None = None
+    brief: bool | None = None
 
 
 class LegacyMessage(BaseModel):
@@ -187,6 +188,7 @@ async def chat(request: Request, auth: Auth = Depends(require_auth)) -> Streamin
     effort = _first(body.effort, prefs["effort"])
     web_search = _first(body.web_search, prefs["web_search"])
     figures = _first(body.figures, prefs["figures"])
+    brief = _first(body.brief, prefs["brief"])
 
     begun = await state.store.begin_answer(
         auth.user_id, body.dialog_id, question.id, question.content, question.attachments, question.created_at,
@@ -200,7 +202,7 @@ async def chat(request: Request, auth: Auth = Depends(require_auth)) -> Streamin
 
     history = await build_history(request, auth.user_id, body.dialog_id, body.answer_id)
     draws = settings.figures and figures is not False
-    system = build_system_prompt(body.locale, figures=draws, device=auth.device["kind"])
+    system = build_system_prompt(body.locale, figures=draws, device=auth.device["kind"], brief=brief is True)
     answer = state.answers.start(Answer(
         answer_id=body.answer_id,
         user_id=auth.user_id,

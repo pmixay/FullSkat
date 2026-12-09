@@ -30,6 +30,8 @@ data class Settings(
     val haptics: Boolean,
     /** "Better transcription": recognise with GigaAM on the phone when it is in reach, else on the watch. */
     val betterTranscription: Boolean = false,
+    /** Brief answers (shared with the phone): the server asks the model to keep its answers brief. */
+    val brief: Boolean = false,
 )
 
 class SettingsRepository(private val context: Context, private val session: SessionStore) {
@@ -51,6 +53,7 @@ class SettingsRepository(private val context: Context, private val session: Sess
             effectiveEffort = s.effectiveEffort,
             haptics = p[Keys.HAPTICS] ?: true,
             betterTranscription = p[Keys.BETTER_TRANSCRIPTION] ?: false,
+            brief = s.prefs.brief == true,
         )
     }
 

@@ -94,6 +94,10 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { if (effort == null) core.sync.putPrefs(Prefs(), setOf("effort")) else core.sync.putPrefs(Prefs(effort = effort)) }
     }
 
+    fun setBrief(on: Boolean) {
+        viewModelScope.launch { core.sync.putPrefs(Prefs(brief = on)) }
+    }
+
     fun setHaptics(enabled: Boolean) {
         viewModelScope.launch { container.settings.setHaptics(enabled) }
     }

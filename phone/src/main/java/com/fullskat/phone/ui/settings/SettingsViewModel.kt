@@ -49,6 +49,9 @@ class SettingsViewModel(private val app: PhoneContainer) : ViewModel() {
         if (effort == null) core.sync.putPrefs(Prefs(), clear = setOf("effort")) else core.sync.putPrefs(Prefs(effort = effort))
     }
 
+    /** Brief answers on or off for the account (the server adds "Keep your answers brief." to the system prompt). */
+    fun setBrief(on: Boolean) = viewModelScope.launch { core.sync.putPrefs(Prefs(brief = on)) }
+
 
 
 

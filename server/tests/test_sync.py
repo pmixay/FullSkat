@@ -5,7 +5,7 @@ from httpx import AsyncClient
 
 from helpers import FakeClock, add_watch, bearer, chat_body, register, token_for
 
-NO_PREFS = {"model": None, "effort": None, "web_search": None, "figures": None}
+NO_PREFS = {"model": None, "effort": None, "web_search": None, "figures": None, "brief": None}
 
 
 async def sync(client: AsyncClient, token: str, since: int = 0, limit: int = 500) -> dict:

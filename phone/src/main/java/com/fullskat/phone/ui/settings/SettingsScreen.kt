@@ -48,6 +48,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Switch
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -111,6 +113,16 @@ fun SettingsScreen(
                     value = if (adjustable) effortSummary(s.effectiveEffort, s.defaultEffort) else stringResource(R.string.effort_fixed),
                     enabled = adjustable,
                     onClick = { choosingEffort = true },
+                )
+            }
+            item {
+                val brief = s.prefs.brief == true
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.settings_brief)) },
+                    supportingContent = { Text(stringResource(R.string.settings_brief_desc)) },
+                    trailingContent = { Switch(checked = brief, onCheckedChange = null) },
+                    colors = listColors(),
+                    modifier = Modifier.toggleable(value = brief, role = Role.Switch, onValueChange = vm::setBrief),
                 )
             }
 

@@ -127,6 +127,7 @@ object JsonModels {
             effort = o.optString("effort").takeIf { !o.isNull("effort") && it.isNotBlank() },
             webSearch = if (o.has("web_search") && !o.isNull("web_search")) o.optBoolean("web_search") else null,
             figures = if (o.has("figures") && !o.isNull("figures")) o.optBoolean("figures") else null,
+            brief = if (o.has("brief") && !o.isNull("brief")) o.optBoolean("brief") else null,
         )
     }
 
@@ -135,6 +136,7 @@ object JsonModels {
         p.effort?.let { put("effort", it) }
         p.webSearch?.let { put("web_search", it) }
         p.figures?.let { put("figures", it) }
+        p.brief?.let { put("brief", it) }
     }
 
     fun attachment(o: JSONObject) = AttachmentRef(o.optString("id"), o.optString("mime", "image/jpeg"), o.optInt("width"), o.optInt("height"))

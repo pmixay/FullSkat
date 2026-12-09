@@ -146,13 +146,14 @@ the watch app `fullskat_watch`. Payloads are UTF-8 JSON:
 ## Preferences
 
 Per user, shared by all their devices: `{"model": "claude-haiku-5-5" | null, "effort": "high" | null,
-"web_search": true, "figures": true}`. `null` (or a missing key) means the server default.
+"web_search": true, "figures": true, "brief": true}`. `null` (or a missing key) means the server default.
+`brief` (the apps' "Brief answers" switch, default off) adds "Keep your answers brief." to the system prompt.
 
 * `GET /v1/prefs` → `{"prefs": {...}, "updated_at": ms}` (every key present; all `null` with `updated_at: 0`
   before the first change).
 * `PUT /v1/prefs` with any subset of the keys → the merged `{"prefs": {...}, "updated_at": ms}`. Unknown keys
   are ignored; invalid values are `400 invalid_request` (`model` must be one the server is configured to
-  offer, `effort` one of the levels, `web_search` / `figures` booleans; `null` resets a key). Changing prefs
+  offer, `effort` one of the levels, `web_search` / `figures` / `brief` booleans; `null` resets a key). Changing prefs
   counts as a change for [sync](#sync) and [events](#live-events); a PUT that changes nothing does not.
 
 Settings that belong to one device (vibration, the watch's tile) stay on that device.
@@ -292,7 +293,7 @@ Images a user attaches to a message (from the gallery or the camera).
 * Repeating a request with the same `answer_id` (a retry after a lost connection) asks the model nothing: the
   stream joins the running answer from its start, or, when it already ended, sends just its `done` (with
   zero `usage`) or `error`.
-* `model`, `effort`, `web_search`, `figures` are optional: absent or `null` means the user's
+* `model`, `effort`, `web_search`, `figures`, `brief` are optional: absent or `null` means the user's
   [preferences](#preferences), then the server defaults. `web_search` and `figures` follow the server's
   master switches (`WEB_SEARCH`, `FIGURES`): a request can turn them off, never on. `effort` is one of
   `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`; a level the model lacks is moved to the

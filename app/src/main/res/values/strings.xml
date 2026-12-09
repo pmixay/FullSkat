@@ -26,6 +26,7 @@
     <string name="done">Done</string>
 
     <string name="settings_model">Model</string>
+    <string name="settings_brief">Brief answers</string>
     <string name="settings_haptics">Vibration</string>
     <string name="settings_better_transcription">Better transcription</string>
     <string name="settings_better_transcription_desc">GigaAM on the phone; on the watch when it is away</string>

@@ -188,23 +188,24 @@ class ApiClientTest {
               "sources":[{"url":"https://ya.ru/x","title":"Яндекс"},{"url":"javascript:alert(1)","title":"bad"}],
               "attachments":[{"id":"a_1","mime":"image/jpeg","width":10,"height":20}],"model":"claude-haiku-5-5",
               "status":"done","created_at":3,"updated_at":4,"deleted":false,"seq":6}],
-            "prefs":{"model":null,"effort":"high","web_search":false,"figures":true},"seq":6,"more":true}""")
+            "prefs":{"model":null,"effort":"high","web_search":false,"figures":true,"brief":true},"seq":6,"more":true}""")
         val page = api.sync("tok", 4)
         assertEquals("/v1/sync", server.takeRequest().url.encodedPath)
         assertEquals("Погода", page.dialogs.single().title)
         val m = page.messages.single()
         assertEquals(listOf("https://ya.ru/x"), m.sources.map { it.url }) // only http(s)
         assertEquals("a_1", m.attachments.single().id)
-        assertEquals(Prefs(model = null, effort = "high", webSearch = false, figures = true), page.prefs)
+        assertEquals(Prefs(model = null, effort = "high", webSearch = false, figures = true, brief = true), page.prefs)
         assertEquals(6L, page.seq)
         assertTrue(page.more)
     }
 
     @Test fun putPrefsSendsChangesAndNullsForCleared() = runBlocking {
         json(200, """{"prefs":{"model":"claude-opus-5-5","effort":null,"web_search":true,"figures":true},"updated_at":1}""")
-        val saved = api.putPrefs("tok", Prefs(model = "claude-opus-5-5"), clear = setOf("effort"))
+        val saved = api.putPrefs("tok", Prefs(model = "claude-opus-5-5", brief = false), clear = setOf("effort"))
         val body = JSONObject(server.takeRequest().body!!.utf8())
         assertEquals("claude-opus-5-5", body.getString("model"))
+        assertFalse(body.getBoolean("brief"))
         assertTrue(body.isNull("effort"))
         assertFalse(body.has("web_search"))
         assertEquals("claude-opus-5-5", saved.model)

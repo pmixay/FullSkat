@@ -75,6 +75,14 @@ fun SettingsScreen(vm: AppViewModel, onModel: () -> Unit, onEffort: () -> Unit, 
             }
             item {
                 SwitchButton(
+                    checked = cfg.brief,
+                    onCheckedChange = vm::setBrief,
+                    modifier = itemModifier,
+                    label = { Text(stringResource(R.string.settings_brief)) },
+                )
+            }
+            item {
+                SwitchButton(
                     checked = cfg.betterTranscription,
                     onCheckedChange = vm::setBetterTranscription,
                     modifier = itemModifier,

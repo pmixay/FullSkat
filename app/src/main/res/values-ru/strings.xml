@@ -25,6 +25,7 @@
     <string name="done">Готово</string>
 
     <string name="settings_model">Модель</string>
+    <string name="settings_brief">Краткие ответы</string>
     <string name="settings_haptics">Вибрация</string>
     <string name="settings_better_transcription">Лучшее распознавание</string>
     <string name="settings_better_transcription_desc">GigaAM на телефоне; без телефона — на часах</string>

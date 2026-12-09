@@ -27,7 +27,7 @@ Clock = Callable[[], float]  # unix seconds
 
 TOUCH_INTERVAL_MS = 60_000  # last_seen is written at most once a minute
 TITLE_LENGTH = 60
-PREF_KEYS = ("model", "effort", "web_search", "figures")
+PREF_KEYS = ("model", "effort", "web_search", "figures", "brief")
 DEFAULT_PREFS: dict[str, Any] = {key: None for key in PREF_KEYS}
 LEGACY_USER_NAME = "Owner"
 

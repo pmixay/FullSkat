@@ -141,6 +141,8 @@
     <string name="settings_assistant">Assistant</string>
     <string name="settings_model">Model</string>
     <string name="settings_effort">Thinking effort</string>
+    <string name="settings_brief">Brief answers</string>
+    <string name="settings_brief_desc">Asks the model to keep its answers brief</string>
     <string name="settings_shared_note">These settings are shared with your watch.</string>
     <string name="settings_devices">Devices</string>
     <string name="settings_about">About</string>
