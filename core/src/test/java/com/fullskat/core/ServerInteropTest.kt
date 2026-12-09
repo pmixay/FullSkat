@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -117,5 +118,21 @@ class ServerInteropTest {
         val gone = runCatching { api.me(watch.token) }.exceptionOrNull()
         assertTrue("an unlinked watch is Unauthorized, got $gone", gone is ApiException.Unauthorized)
         assertEquals(listOf("phone"), api.devices(phone.token).map { it.kind })
+
+        // 7. another phone joins with a linking code instead of the passcode: same account, same dialogs
+        val code = api.createLinkCode(phone.token)
+        assertTrue(code.code, code.code.matches(Regex("[0-9]{8}")))
+        assertTrue(code.expiresInSec > 0)
+        val wrong = runCatching { api.redeemLinkCode(if (code.code == "00000000") "11111111" else "00000000", "x", "x", "phone") }.exceptionOrNull()
+        assertTrue("a wrong code is WrongCode, got $wrong", wrong is ApiException.WrongCode)
+        val tabletId = UUID.randomUUID().toString()
+        val tablet = api.redeemLinkCode(code.code.chunked(4).joinToString(" "), tabletId, "Pixel Tablet", "phone")
+        assertEquals(phone.user.id, tablet.user.id)
+        assertEquals(tabletId, tablet.device.id)
+        assertFalse(tablet.firstSetup)
+        assertTrue(api.sync(tablet.token, 0).dialogs.any { it.id == dialogId })
+        val again = runCatching { api.redeemLinkCode(code.code, UUID.randomUUID().toString(), "x", "phone") }.exceptionOrNull()
+        assertTrue("a code works once, got $again", again is ApiException.WrongCode)
+        assertEquals(setOf(phoneId, tabletId), api.devices(phone.token).map { it.id }.toSet())
     }
 }

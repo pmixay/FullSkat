@@ -67,7 +67,7 @@ import com.fullskat.phone.ui.SectionHeader
 fun SettingsScreen(
     vm: SettingsViewModel,
     onBack: () -> Unit,
-    onLinkWatch: () -> Unit,
+    onLinkDevice: () -> Unit,
     onDevices: () -> Unit,
     onInstallWatch: () -> Unit,
     onCodexAccounts: () -> Unit = {},
@@ -127,12 +127,12 @@ fun SettingsScreen(
             }
             item {
                 ListItem(
-                    leadingContent = { RowIcon(painterResource(R.drawable.ic_watch)) },
-                    headlineContent = { Text(stringResource(R.string.link_watch)) },
-                    supportingContent = { Text(stringResource(R.string.link_watch_desc)) },
+                    leadingContent = { RowIcon(painterResource(R.drawable.ic_link_device)) },
+                    headlineContent = { Text(stringResource(R.string.link_device)) },
+                    supportingContent = { Text(stringResource(R.string.link_device_desc)) },
                     trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Ember.label) },
                     colors = listColors(),
-                    modifier = Modifier.clickable(onClick = onLinkWatch),
+                    modifier = Modifier.clickable(onClick = onLinkDevice),
                 )
             }
             item {

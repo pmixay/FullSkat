@@ -91,6 +91,35 @@ class ApiClient(initial: ServerEndpoint?) {
         }
     }
 
+    /**
+     * Sign-in with a linking code another signed-in device showed ([createLinkCode]) instead of the passcode: this
+     * device joins that account, its dialogs included. Throws WrongCode, Locked, RateLimited, Network...
+     */
+    suspend fun redeemLinkCode(code: String, deviceId: String, deviceName: String, kind: String): Session = io {
+        val body = JSONObject().put("code", code).put("device_id", deviceId).put("device_name", deviceName)
+            .put("device_kind", kind)
+        call(post("/v1/link-codes/redeem", body, token = null)) { status, text ->
+            when (status) {
+                200, 201 -> JsonModels.session(JSONObject(text), firstSetupDefault = false)
+                401 -> throw ApiException.WrongCode()
+                400 -> {
+                    val e = error(status, text)
+                    throw if ((e as? ApiException.Server)?.code == "invalid_code_format") ApiException.WrongCode() else e
+                }
+                else -> throw error(status, text)
+            }
+        }
+    }
+
+    /** A short-lived code ([LinkCode]) with which another device signs in to this account. */
+    suspend fun createLinkCode(token: String): LinkCode = io {
+        call(post("/v1/link-codes", JSONObject(), token)) { status, text ->
+            if (status != 200 && status != 201) throw error(status, text)
+            val o = JSONObject(text)
+            LinkCode(o.getString("code"), o.optInt("expires_in", 600))
+        }
+    }
+
     /** `GET /healthz` of a server that is not (yet) the one in use: true when a FullSkat server answers there. */
     suspend fun check(endpoint: ServerEndpoint): Boolean = io {
         val client = clientsFor(endpoint).http.newBuilder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS).build()

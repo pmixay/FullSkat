@@ -22,6 +22,7 @@ from .config import Settings, load_settings
 from .events import EventHub
 from .gateway import GATEWAY_KEY, apply_gateway
 from .llm import create_llm
+from .linkcodes import LinkCodes
 from .ratelimit import PairLimiter, SlidingWindowLimiter
 from .routes import accounts, admin, chat, data, media
 from .store import Store, StoreError
@@ -85,6 +86,7 @@ def create_app(settings: Settings | None = None, *, clock: Callable[[], float] |
     app.state.passcode_lock = asyncio.Lock()
     app.state.register_limiter = PairLimiter(settings.pair_per_min, settings.pair_lock_failures, settings.pair_lock_minutes)
     app.state.device_add_limiter = SlidingWindowLimiter(settings.device_add_per_min, None)
+    app.state.link_codes = LinkCodes(clock)
     app.state.chat_limiter = SlidingWindowLimiter(settings.chat_per_min, settings.chat_per_day)
     app.state.upload_limiter = SlidingWindowLimiter(None, None, per_hour=settings.uploads_per_hour)
 

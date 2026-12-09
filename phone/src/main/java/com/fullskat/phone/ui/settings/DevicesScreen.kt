@@ -50,19 +50,22 @@ import com.fullskat.phone.ui.ConfirmDialog
 import com.fullskat.phone.ui.relativeTime
 
 @Composable
-fun DevicesScreen(vm: DevicesViewModel, onBack: () -> Unit, onLinkWatch: () -> Unit) {
+fun DevicesScreen(vm: DevicesViewModel, onBack: () -> Unit, onLinkDevice: () -> Unit) {
     DevicesContent(
         state = vm.state,
         unlinkFailed = vm.unlinkFailed,
         onUnlink = vm::unlink,
         onReload = { vm.load() },
         onDismissError = vm::dismissError,
-        onLinkWatch = onLinkWatch,
+        onLinkDevice = onLinkDevice,
         onBack = onBack,
     )
 }
 
-/** The account's phones and watches: kind, name, when it was last seen; any but this phone can be unlinked. */
+/**
+ * The account's phones, watches and other devices: kind, name, when it was last seen; any but this phone can be
+ * unlinked, and "Link a device" adds one (a linking code, or the watch nearby).
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DevicesContent(
@@ -71,7 +74,7 @@ fun DevicesContent(
     onUnlink: (Device) -> Unit,
     onReload: () -> Unit,
     onDismissError: () -> Unit,
-    onLinkWatch: () -> Unit,
+    onLinkDevice: () -> Unit,
     onBack: () -> Unit,
 ) {
     var pending by remember { mutableStateOf<Device?>(null) }
@@ -98,9 +101,9 @@ fun DevicesContent(
                         HorizontalDivider(Modifier.padding(start = 72.dp), color = MaterialTheme.colorScheme.outlineVariant)
                     }
                     item {
-                        TextButton(onClick = onLinkWatch, modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp)) {
-                            Icon(painterResource(R.drawable.ic_watch), contentDescription = null, modifier = Modifier.padding(end = 8.dp))
-                            Text(stringResource(R.string.link_watch))
+                        TextButton(onClick = onLinkDevice, modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp)) {
+                            Icon(painterResource(R.drawable.ic_devices), contentDescription = null, modifier = Modifier.padding(end = 8.dp))
+                            Text(stringResource(R.string.link_device))
                         }
                     }
                 }

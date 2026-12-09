@@ -63,9 +63,37 @@ A **user** is a person; each has their own dialogs, images and preferences. A **
 `User` = `{"id": "u_...", "name": "u-3f9c…", "created_at": ms}`;
 `Device` = `{"id": "<device_id>", "kind": "phone", "name": "Pixel 9", "created_at": ms, "last_seen": ms, "current": true}`.
 
+### Linking code (any device)
+
+Instead of the passcode, a device can join an account that already exists: a signed-in device (the phone's
+Settings → Link a device) shows a linking code, and the new device enters the server's address and that code at
+sign-in. It gets its own token on the same account, so the dialogs, messages and preferences sync to it.
+
+`POST /v1/link-codes` (authenticated, empty body) → `201 {"code": "48207316", "expires_in": 600}`.
+
+* 8 digits, valid for 10 minutes and for one use. A new code from the same device replaces its earlier one;
+  unlinking the device that made it voids it. Codes live in the server's memory only (a restart forgets them,
+  only their SHA-256 is kept). Limit per user: 10 per minute.
+
+`POST /v1/link-codes/redeem` (no token)
+`{"code": "4820 7316", "device_id": "uuid", "device_name": "Pixel Tablet", "device_kind": "phone"}` →
+`201` (`200` when the device was known) with the same body as sign-up: `{"token": "...", "first_setup": false,
+"owner": false, "server_name": "...", "user": User, "device": Device, ...model info}`.
+
+* Spaces and dashes in `code` are ignored; anything but 8 digits is `400 invalid_code_format`. A wrong, used or
+  expired code is `401 invalid_code`. The device that made the code cannot redeem it (`400 invalid_request`).
+* `device_kind` `phone` (default), `watch` or `other`. A known device moves to the code's account with a new
+  token (its old token and event stream end, as with `POST /v1/devices`).
+* The passcode's per-IP limits apply (shared with `POST /v1/register`): 5 attempts per minute, and 10
+  consecutive wrong codes lock the IP for 15 minutes (`429 locked`).
+
+The phone app's Link a device screen makes a code as it opens and watches `GET /v1/devices` every 3 s for a
+device that was not there before (the one that used it); Wear OS watches nearby are found at the same time
+without a code (below).
+
 ### Adding a watch (phone)
 
-A watch joins an account through the phone; there is no code. The signed-in phone asks the server for the
+A watch joins an account through the phone without a code. The signed-in phone asks the server for the
 watch's token and hands it over itself:
 
 `POST /v1/devices` `{"device_id": "uuid", "device_name": "Galaxy Watch7", "device_kind": "watch"}` →
@@ -82,7 +110,7 @@ old one stops working at once and its event stream gets `revoked`).
 and one signing key, which the data layer requires). The phone app declares the capability `fullskat_phone`,
 the watch app `fullskat_watch`. Payloads are UTF-8 JSON:
 
-1. The phone starts; the watch only waits. While Link a watch is open the phone sends `/fullskat/link-offer`
+1. The phone starts; the watch only waits. While Link a device is open the phone sends `/fullskat/link-offer`
    (empty) every 4 s to the reachable `fullskat_watch` nodes, or to every connected node when none advertises
    the capability, and stops as soon as a watch asks. The watch asks once per offer burst (30 s).
 2. The watch sends `/fullskat/link-request` `{"device_id": "...", "device_name": "..."}` to the phone.

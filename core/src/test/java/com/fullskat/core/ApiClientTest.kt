@@ -89,6 +89,36 @@ class ApiClientTest {
         assertTrue(daily is ApiException.RateLimited && daily.code == "daily_limit" && daily.retryAfterSec == 3600)
     }
 
+    @Test fun aLinkingCodeSignsInToTheSameAccount() = runBlocking {
+        json(201, """{"code":"48207316","expires_in":600}""")
+        val code = api.createLinkCode("ptok")
+        assertEquals("48207316", code.code)
+        assertEquals(600, code.expiresInSec)
+        val issue = server.takeRequest()
+        assertEquals("/v1/link-codes", issue.url.encodedPath)
+        assertEquals("Bearer ptok", issue.headers["Authorization"])
+
+        json(201, """{"token":"t2","first_setup":false,"server_name":"FullSkat","user":{"id":"u_1","name":"u-1"},
+            "device":{"id":"tab","kind":"phone","name":"Tablet"},$modelInfo}""")
+        val s = api.redeemLinkCode("48207316", "tab", "Tablet", "phone")
+        assertEquals("t2", s.token)
+        assertEquals("u_1", s.user.id)
+        assertFalse(s.firstSetup)
+        val req = server.takeRequest()
+        assertEquals("/v1/link-codes/redeem", req.url.encodedPath)
+        assertEquals(null, req.headers["Authorization"])
+        val body = JSONObject(req.body!!.utf8())
+        assertEquals("48207316", body.getString("code"))
+        assertEquals("tab", body.getString("device_id"))
+
+        json(401, """{"error":"invalid_code","message":"no"}""")
+        assertTrue(runCatching { api.redeemLinkCode("1", "d", "n", "phone") }.exceptionOrNull() is ApiException.WrongCode)
+        json(400, """{"error":"invalid_code_format","message":"8 digits"}""")
+        assertTrue(runCatching { api.redeemLinkCode("1", "d", "n", "phone") }.exceptionOrNull() is ApiException.WrongCode)
+        json(429, """{"error":"locked","message":"wait"}""", mapOf("Retry-After" to "900"))
+        assertTrue(runCatching { api.redeemLinkCode("1", "d", "n", "phone") }.exceptionOrNull() is ApiException.Locked)
+    }
+
     @Test fun addingAWatchReturnsItsSession() = runBlocking {
         json(201, """{"token":"wtok","server_name":"FullSkat","user":{"id":"u_1","name":"u-1"},"device":{"id":"w","kind":"watch","name":"Watch"},$modelInfo}""")
         val watch = api.addDevice("ptok", "w", "Watch", "watch")

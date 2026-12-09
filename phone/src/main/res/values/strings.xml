@@ -34,6 +34,13 @@
     <string name="onboarding_offline">Server unreachable. Check your connection.</string>
     <string name="onboarding_server_error">Server error: %1$s</string>
     <string name="onboarding_first_done">You are the first here: your passcode is now the server passcode.</string>
+    <string name="onboarding_mode_passcode">Passcode</string>
+    <string name="onboarding_mode_code">Linking code</string>
+    <string name="onboarding_link_code">Linking code</string>
+    <string name="onboarding_link_code_hint">8 digits, from Settings → Link a device on a signed-in device</string>
+    <string name="onboarding_join">Link</string>
+    <string name="onboarding_code_note">A linking code adds this device to an account you already have: your dialogs, settings and models appear here, and both devices stay in sync.</string>
+    <string name="onboarding_wrong_code">Wrong or expired linking code. Make a new one on the other device.</string>
 
     <!-- Dialogs -->
     <string name="settings">Settings</string>
@@ -160,7 +167,16 @@
 
     <!-- Link a watch -->
     <string name="link_watch">Link a watch</string>
-    <string name="link_watch_desc">Over Bluetooth or Wi-Fi, no code</string>
+    <string name="link_device">Link a device</string>
+    <string name="link_device_desc">A phone or tablet with a code, a watch over Bluetooth</string>
+    <string name="link_code_title">With a linking code</string>
+    <string name="link_code_steps">On the new device: open FullSkat, enter the server address %1$s, choose “Linking code” and type this code.</string>
+    <string name="link_code_valid">Valid for %1$s · works once</string>
+    <string name="link_code_expired">The code has expired.</string>
+    <string name="link_code_new">New code</string>
+    <string name="link_code_failed">Couldn\'t make a code: %1$s</string>
+    <string name="link_watch_section">Wear OS watch nearby</string>
+    <string name="link_joined_body">The device now uses your account: your dialogs and settings are on it.</string>
     <string name="link_searching">Looking for your watch</string>
     <string name="link_searching_body">Keep the watch near this phone (or on Wi-Fi) with FullSkat installed. It waits for this phone; nothing to tap there.</string>
     <string name="link_waiting">Linking %1$s</string>
@@ -173,7 +189,7 @@
     <string name="link_try_again">Try again</string>
     <string name="link_no_wear_api">This phone has no Wear OS connection: install the watch\'s companion app (Wear OS, Pixel Watch or Galaxy Wearable) and pair the watch with it.</string>
     <string name="link_no_answer">The watch is connected but FullSkat on it doesn\'t answer. Still searching. If this stays, install the watch app from this phone: a watch app from another build is signed with another key, and Wear OS only lets apps with the same key talk.</string>
-    <string name="link_how">After linking the watch talks to the server by itself: the phone can stay away.</string>
+    <string name="link_how">After linking every device talks to the server by itself: this phone can stay away.</string>
     <string name="link_failed">Couldn\'t link: %1$s</string>
     <string name="link_done_title">Linked</string>
     <string name="link_done_body">The watch now uses your account: your dialogs and settings are on it.</string>
@@ -268,7 +284,7 @@
 
     <!-- Devices -->
     <string name="devices">Devices</string>
-    <string name="devices_desc">Phones and watches signed in to your account</string>
+    <string name="devices_desc">Phones, watches and other devices signed in to your account</string>
     <string name="device_this">This phone</string>
     <string name="device_watch">Watch</string>
     <string name="device_phone">Phone</string>

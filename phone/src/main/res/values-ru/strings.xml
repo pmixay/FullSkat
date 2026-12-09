@@ -32,6 +32,13 @@
     <string name="onboarding_offline">Сервер недоступен. Проверьте подключение.</string>
     <string name="onboarding_server_error">Ошибка сервера: %1$s</string>
     <string name="onboarding_first_done">Вы здесь первый: ваш код стал кодом сервера.</string>
+    <string name="onboarding_mode_passcode">Код сервера</string>
+    <string name="onboarding_mode_code">Код привязки</string>
+    <string name="onboarding_link_code">Код привязки</string>
+    <string name="onboarding_link_code_hint">8 цифр, из Настройки → Подключить устройство на уже вошедшем устройстве</string>
+    <string name="onboarding_join">Подключить</string>
+    <string name="onboarding_code_note">Код привязки добавляет это устройство в уже существующий аккаунт: здесь появятся ваши диалоги, настройки и модели, и устройства будут синхронизироваться.</string>
+    <string name="onboarding_wrong_code">Неверный или истёкший код привязки. Создайте новый на другом устройстве.</string>
 
     <!-- Dialogs -->
     <string name="settings">Настройки</string>
@@ -158,7 +165,16 @@
 
     <!-- Link a watch -->
     <string name="link_watch">Подключить часы</string>
-    <string name="link_watch_desc">По Bluetooth или Wi-Fi, без кода</string>
+    <string name="link_device">Подключить устройство</string>
+    <string name="link_device_desc">Телефон или планшет по коду, часы по Bluetooth</string>
+    <string name="link_code_title">По коду привязки</string>
+    <string name="link_code_steps">На новом устройстве: откройте FullSkat, введите адрес сервера %1$s, выберите «Код привязки» и введите этот код.</string>
+    <string name="link_code_valid">Действует %1$s · один раз</string>
+    <string name="link_code_expired">Срок действия кода истёк.</string>
+    <string name="link_code_new">Новый код</string>
+    <string name="link_code_failed">Не удалось создать код: %1$s</string>
+    <string name="link_watch_section">Часы Wear OS рядом</string>
+    <string name="link_joined_body">Устройство теперь работает с вашим аккаунтом: на нём ваши диалоги и настройки.</string>
     <string name="link_searching">Ищем часы</string>
     <string name="link_searching_body">Держите часы с установленным FullSkat рядом с телефоном (или в Wi-Fi). Часы ждут этот телефон, на них ничего нажимать не нужно.</string>
     <string name="link_waiting">Подключаем: %1$s</string>
@@ -171,7 +187,7 @@
     <string name="link_try_again">Попробовать снова</string>
     <string name="link_no_wear_api">На телефоне нет связи с Wear OS: установите приложение для часов (Wear OS, Pixel Watch или Galaxy Wearable) и подключите в нём часы.</string>
     <string name="link_no_answer">Часы подключены, но FullSkat на них не отвечает. Поиск продолжается. Если так и останется, установите приложение на часы с этого телефона: приложение из другой сборки подписано другим ключом, а Wear OS связывает только приложения с одним ключом.</string>
-    <string name="link_how">После подключения часы сами связываются с сервером: телефон рядом не нужен.</string>
+    <string name="link_how">После подключения каждое устройство само связывается с сервером: этот телефон рядом не нужен.</string>
     <string name="link_failed">Не удалось подключить: %1$s</string>
     <string name="link_done_title">Подключено</string>
     <string name="link_done_body">Часы теперь работают с вашим аккаунтом: на них ваши диалоги и настройки.</string>
@@ -266,7 +282,7 @@
 
     <!-- Devices -->
     <string name="devices">Устройства</string>
-    <string name="devices_desc">Телефоны и часы, подключённые к аккаунту</string>
+    <string name="devices_desc">Телефоны, часы и другие устройства, подключённые к аккаунту</string>
     <string name="device_this">Этот телефон</string>
     <string name="device_watch">Часы</string>
     <string name="device_phone">Телефон</string>

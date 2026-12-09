@@ -75,10 +75,35 @@ sealed interface LinkState {
     data class Failed(val code: String, val message: String = "") : LinkState
 }
 
+/** The linking code another device (a phone, a tablet) signs in with. */
+sealed interface CodeState {
+    data object Loading : CodeState
+
+    /** [code] is valid until [expiresAt] (System.currentTimeMillis). */
+    data class Shown(val code: String, val expiresAt: Long) : CodeState
+    data object Expired : CodeState
+    data class Failed(val offline: Boolean, val message: String = "") : CodeState
+}
+
+/**
+ * Linking a device to this account, two ways at once while the screen is open: a linking code any device with the
+ * app enters (with the server's address) at sign-in, and the Wear OS watch nearby found without a code.
+ */
 class LinkViewModel(private val app: PhoneContainer) : ViewModel() {
     var state by mutableStateOf<LinkState>(LinkState.Searching())
         private set
+    var code by mutableStateOf<CodeState>(CodeState.Loading)
+        private set
+
+    /** The device that signed in with the code. */
+    var joined by mutableStateOf<Device?>(null)
+        private set
+
+    /** The address the new device enters. */
+    val serverUrl: String get() = app.core.api.endpoint?.url.orEmpty()
+
     private var attempt: Job? = null
+    private var codeJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -90,9 +115,11 @@ class LinkViewModel(private val app: PhoneContainer) : ViewModel() {
                 }
                 // A watch asked: stop offering, so it gets exactly one token.
                 attempt?.cancel()
+                if (e is LinkEvent.Linked) codeJob?.cancel()
             }
         }
         link()
+        newCode()
     }
 
     private val searching: Boolean get() = state is LinkState.Searching || state is LinkState.NoWatch
@@ -121,9 +148,52 @@ class LinkViewModel(private val app: PhoneContainer) : ViewModel() {
         }
     }
 
-    internal fun show(state: LinkState) {
+    /**
+     * A fresh linking code (the previous one stops working), then watches the account's devices until one that was
+     * not there before appears: the device that entered the code. Stops when the code expires.
+     */
+    fun newCode() {
+        codeJob?.cancel()
+        code = CodeState.Loading
+        codeJob = viewModelScope.launch {
+            val known: Set<String>
+            val shown: CodeState.Shown
+            try {
+                known = app.core.account.devices().map { it.id }.toSet()
+                val c = app.core.account.createLinkCode()
+                shown = CodeState.Shown(c.code, System.currentTimeMillis() + c.expiresInSec * 1000L)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiException) {
+                code = CodeState.Failed(offline = e is ApiException.Network, message = e.message.orEmpty())
+                return@launch
+            }
+            code = shown
+            while (System.currentTimeMillis() < shown.expiresAt) {
+                delay(POLL_MS)
+                val fresh = try {
+                    app.core.account.devices().firstOrNull { it.id !in known && !it.current }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: ApiException) {
+                    null // offline for a moment: look again
+                }
+                if (fresh != null) {
+                    joined = fresh
+                    attempt?.cancel()
+                    return@launch
+                }
+            }
+            code = CodeState.Expired
+        }
+    }
+
+    internal fun show(state: LinkState, code: CodeState = CodeState.Shown("48207316", System.currentTimeMillis() + 9 * 60_000L), joined: Device? = null) {
         attempt?.cancel()
+        codeJob?.cancel()
         this.state = state
+        this.code = code
+        this.joined = joined
     }
 
     private companion object {
@@ -131,6 +201,9 @@ class LinkViewModel(private val app: PhoneContainer) : ViewModel() {
 
         /** A FullSkat watch answers an offer within a second or two. */
         const val NO_ANSWER_MS = 16_000L
+
+        /** How often the account's devices are checked for the one that used the code. */
+        const val POLL_MS = 3_000L
     }
 }
 

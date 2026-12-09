@@ -57,6 +57,7 @@ import com.fullskat.phone.ui.dialogs.DialogsScreen
 import com.fullskat.phone.ui.dialogs.DialogsViewModel
 import com.fullskat.phone.ui.figure.FigureViewer
 import com.fullskat.phone.ui.onboarding.OnboardingScreen
+import com.fullskat.phone.ui.onboarding.JoinMode
 import com.fullskat.phone.ui.onboarding.OnboardingViewModel
 import com.fullskat.phone.ui.onboarding.ServerError
 import com.fullskat.phone.ui.onboarding.SetupStep
@@ -96,7 +97,8 @@ import com.fullskat.phone.watchinstall.PairedWatch
 import com.fullskat.phone.watchinstall.WatchInfo
 import com.fullskat.phone.watchinstall.WatchService
 import com.fullskat.phone.ui.settings.LinkState
-import com.fullskat.phone.ui.settings.LinkWatchContent
+import com.fullskat.phone.ui.settings.CodeState
+import com.fullskat.phone.ui.settings.LinkDeviceContent
 import com.fullskat.phone.ui.settings.SettingsScreen
 import com.fullskat.phone.ui.settings.SettingsViewModel
 import com.fullskat.phone.ui.theme.PhoneTheme
@@ -506,13 +508,24 @@ val area = PI * r * r // 28.27
         captureScreen("18b_model_menu_limits")
     }
 
-    @Test fun link_watch() = shot("19_link_watch") { LinkWatchContent(LinkState.Waiting("Galaxy Watch7"), {}, {}, {}) }
+    private fun linkShot(name: String, state: LinkState, code: CodeState = CodeState.Shown("48207316", System.currentTimeMillis() + 9 * 60_000L + 30_000L), joined: Device? = null) =
+        shot(name) { LinkDeviceContent(state, code, joined, "chat.example.org", {}, {}, {}, {}) }
 
-    @Test fun link_watch_searching() = shot("19b_link_watch_no_answer") { LinkWatchContent(LinkState.Searching(noAnswer = true), {}, {}, {}) }
+    @Test fun link_watch() = linkShot("19_link_device", LinkState.Waiting("Galaxy Watch7"))
 
-    @Test fun link_watch_none() = shot("20_link_watch_none") { LinkWatchContent(LinkState.NoWatch(), {}, {}, {}) }
+    @Test fun link_watch_searching() = linkShot("19b_link_device_no_answer", LinkState.Searching(noAnswer = true))
 
-    @Test fun link_watch_done() = shot("21_link_watch_done") { LinkWatchContent(LinkState.Linked("Galaxy Watch7"), {}, {}, {}) }
+    @Test fun link_watch_none() = linkShot("20_link_device_no_watch", LinkState.NoWatch(), CodeState.Expired)
+
+    @Test fun link_watch_done() = linkShot("21_link_watch_done", LinkState.Linked("Galaxy Watch7"))
+
+    @Test fun link_device_joined() = linkShot("21a_link_device_joined", LinkState.Searching(), joined = Device("d2", "phone", "Pixel 11"))
+
+    @Test fun onboarding_code() {
+        val vm = OnboardingViewModel(app)
+        vm.show(SetupStep.SIGN_UP, mode = JoinMode.CODE, code = "482073")
+        shot("02b_onboarding_code") { OnboardingScreen(vm) { _, _ -> } }
+    }
 
     // ---------------------------------------------------------------- the server owner: Codex LB and the gateway
 
@@ -632,7 +645,7 @@ val area = PI * r * r // 28.27
     }
 
     @Config(qualifiers = "+ru")
-    @Test fun link_watch_ru() = shot("29_link_watch_ru") { LinkWatchContent(LinkState.Failed("signed_out"), {}, {}, {}) }
+    @Test fun link_watch_ru() = linkShot("29_link_device_ru", LinkState.Failed("signed_out"))
 
     @Config(qualifiers = "+ru")
     @Test fun codex_accounts_ru() {

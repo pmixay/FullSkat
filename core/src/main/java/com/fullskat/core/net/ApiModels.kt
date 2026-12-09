@@ -8,6 +8,9 @@ sealed class ApiException(message: String) : Exception(message) {
     class Unauthorized(message: String) : ApiException(message)
     class WrongPasscode : ApiException("invalid_passcode")
 
+    /** A linking code that is wrong, expired, already used or not 8 digits. */
+    class WrongCode : ApiException("invalid_code")
+
     /** Only the server's owner may do this. */
     class Forbidden(message: String) : ApiException(message)
     class Locked(val retryAfterSec: Int) : ApiException("locked")
@@ -21,6 +24,9 @@ sealed class ApiException(message: String) : Exception(message) {
     /** [code] is the server's error code, e.g. "upstream_quota"; empty when it sent none. */
     class Server(val status: Int, message: String, val code: String = "", val retryAfterSec: Int = 0) : ApiException(message)
 }
+
+/** A linking code ("12345678") and how many seconds it stays valid. */
+data class LinkCode(val code: String, val expiresInSec: Int)
 
 data class User(val id: String, val name: String, val createdAt: Long = 0)
 
