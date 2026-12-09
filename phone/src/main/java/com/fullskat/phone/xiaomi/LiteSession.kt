@@ -133,7 +133,12 @@ class LiteSession(
                 )
             } catch (e: HeadsetMic.Failure) {
                 log("mic: ${e.code}")
-                send("t" to "error", "d" to dialogId, "code" to if (e.code == HeadsetMic.NO_MIC) "no_mic" else "voice", "x" to null)
+                when (e.code) {
+                    HeadsetMic.NO_MIC -> send("t" to "error", "d" to dialogId, "code" to "no_mic", "x" to null)
+                    // The watch shows the text of a "voice" error as it is.
+                    HeadsetMic.NO_MODEL -> send("t" to "error", "d" to dialogId, "code" to "voice", "x" to ctx.getString(R.string.lite_no_speech_model))
+                    else -> send("t" to "error", "d" to dialogId, "code" to "voice", "x" to null)
+                }
                 return@launch
             }
             send("t" to "heard", "d" to dialogId, "x" to heard, "final" to true)

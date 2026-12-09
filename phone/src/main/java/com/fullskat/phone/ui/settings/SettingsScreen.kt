@@ -146,6 +146,9 @@ fun SettingsScreen(
                 )
             }
 
+            item { SectionHeader(stringResource(R.string.speech_section)) }
+            item { SpeechModelRow(vm) }
+
             if (s.owner) {
                 // Only the account that set the server up manages it: its Codex LB accounts and the AI gateway.
                 item { SectionHeader(stringResource(R.string.settings_server)) }

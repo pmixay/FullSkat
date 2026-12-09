@@ -13,7 +13,7 @@ import com.fullskat.core.chat.ChatProgress
 import com.fullskat.core.net.ApiException
 import com.fullskat.watch.data.prefs.SettingsRepository
 import com.fullskat.core.speech.ListenEvent
-import com.fullskat.core.speech.LocalSpeech
+import com.fullskat.core.speech.SpeechEngine
 import com.fullskat.watch.tile.FullSkatTileService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -65,14 +65,15 @@ sealed interface TurnState {
 }
 
 /**
- * Runs one assistant turn: capture → on-device recognition → transcript → chat → persist.
+ * Runs one assistant turn: capture → recognition (on the watch, or on the phone with Better transcription) →
+ * transcript → chat → persist.
  * Owned by a ViewModel; all work happens inside the scope passed to [start].
  */
 class AssistantTurn(
     private val context: Context,
     private val core: FullSkatCore,
     private val settings: SettingsRepository,
-    private val speech: LocalSpeech,
+    private val speechEngine: suspend () -> SpeechEngine,
     private val audio: AudioCapture,
 ) {
     private val _state = MutableStateFlow<TurnState>(TurnState.Idle)
@@ -145,6 +146,7 @@ class AssistantTurn(
     }
 
     private suspend fun listen(): String = kotlinx.coroutines.coroutineScope {
+        val speech = speechEngine()
         // Microphone frames are not replayed, so the model has to be ready before the microphone opens.
         if (!speech.loaded) {
             _state.value = TurnState.Transcribing

@@ -13,6 +13,8 @@ import com.fullskat.core.FullSkatCore
 import com.fullskat.phone.wear.WatchLinker
 import com.fullskat.core.net.DeviceKind
 import com.fullskat.phone.chat.ChatTurns
+import com.fullskat.phone.speech.GigaAmSpeech
+import com.fullskat.phone.speech.GigaAmStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,6 +34,11 @@ class PhoneContainer(context: Context) {
     val watchLinker = WatchLinker(appContext, this)
     /** FullSkat Lite on a Xiaomi watch: the Bluetooth link, installs and the bridge to this account. */
     val xiaomi by lazy { com.fullskat.phone.xiaomi.XiaomiBridge(this) }
+    /** GigaAM-v4, the phone's speech model: downloaded from Settings, then used by dictation and the watches. */
+    val speechModel by lazy {
+        GigaAmStore(File(appContext.noBackupFilesDir, "gigaam"), BuildConfig.GIGAAM_URL, BuildConfig.GIGAAM_TAG, core.scope)
+    }
+    val speech by lazy { GigaAmSpeech(speechModel, core.scope) }
     /** Reads a Xiaomi watch's auth key from Mi Fitness's logs over this phone's own wireless debugging. */
     val miLog by lazy { com.fullskat.phone.xiaomi.MiFitnessLog(appContext, deviceName, core.scope) }
 

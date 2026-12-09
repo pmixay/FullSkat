@@ -159,6 +159,65 @@ jobs:
         run: |
           echo "Phone APK ${{ steps.apk.outputs.phone }} (artifact fullskat-phone-apk). It contains both watch apps, the Wear OS APK and FullSkat Lite for Xiaomi watches, and installs them from Settings → Install the watch app." >> "$GITHUB_STEP_SUMMARY"
 
+  # The phone's speech model, GigaAM-v4, downloaded by the app from Settings (it is not in the APK). The official
+  # weights are converted by GigaAM's own streaming exporter (tools/gigaam/export.py) and published once as the assets
+  # of the release named in tools/gigaam/model.properties; later runs find that release and stop at once.
+  gigaam-model:
+    name: GigaAM-v4 model for the phone (release assets)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Is it published?
+        id: release
+        run: |
+          set -e
+          prop() { grep "^$1=" tools/gigaam/model.properties | cut -d= -f2-; }
+          TAG="$(prop tag)"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "gigaam=$(prop gigaam_commit)" >> "$GITHUB_OUTPUT"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2>/dev/null | grep -qx gigaam-v4.json; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            echo "Release $TAG already carries the model." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-python@v7
+        if: steps.release.outputs.published != 'true'
+        with:
+          python-version: "3.12"
+
+      - name: Convert the official checkpoint
+        if: steps.release.outputs.published != 'true'
+        run: |
+          set -e
+          pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          pip install "gigaam @ git+https://github.com/salute-developers/GigaAM@${{ steps.release.outputs.gigaam }}"
+          python3 tools/gigaam/export.py --out "$RUNNER_TEMP/gigaam"
+          ls -la "$RUNNER_TEMP/gigaam"
+
+      - name: Publish the release
+        if: steps.release.outputs.published != 'true'
+        run: |
+          set -e
+          TAG="${{ steps.release.outputs.tag }}"
+          cd "$RUNNER_TEMP/gigaam"
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "Speech model: GigaAM-v4 (streaming, 320 ms)" \
+              --notes "The phone app's speech recognition model, downloaded from Settings → Speech recognition. Converted from the official GigaAM-v4 RNN-T checkpoint (https://github.com/salute-developers/GigaAM, MIT) by GigaAM's own streaming ONNX exporter, encoder quantized to int8; see tools/gigaam. gigaam-v4.json lists every file with its size and SHA-256."
+          fi
+          # The manifest last: the app (and the check above) take its presence to mean the files are all there.
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber frontend.onnx step.int8.onnx decoder.onnx joint.onnx tokens.txt
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber gigaam-v4.json
+          echo "Published GigaAM-v4 as release $TAG." >> "$GITHUB_STEP_SUMMARY"
+
   server-tests:
     name: Server tests
     runs-on: ubuntu-24.04

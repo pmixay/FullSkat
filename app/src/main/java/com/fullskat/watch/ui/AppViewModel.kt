@@ -98,6 +98,10 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { container.settings.setHaptics(enabled) }
     }
 
+    fun setBetterTranscription(enabled: Boolean) {
+        viewModelScope.launch { container.settings.setBetterTranscription(enabled) }
+    }
+
     private val _figure = MutableStateFlow<String?>(null)
 
     /** The figure open in the full-screen viewer (its ```figure JSON). */

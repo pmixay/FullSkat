@@ -41,6 +41,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -71,6 +72,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fullskat.core.net.AttachmentRef
 import com.fullskat.core.net.MessageStatus
 import com.fullskat.core.ui.theme.Ember
+import com.fullskat.phone.PhoneApp
 import com.fullskat.phone.R
 import com.fullskat.phone.chat.Turn
 import com.fullskat.phone.ui.ConfirmDialog
@@ -112,7 +114,22 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onImage: (AttachmentRef) -
             }
             override fun onError(error: VoiceError) {
                 listening = false
-                scope.launch { snackbar.showSnackbar(resources.getString(voiceErrorText(error))) }
+                scope.launch {
+                    if (error == VoiceError.NO_MODEL) {
+                        // The phone recognises speech only with GigaAM, downloaded once: offer it right here.
+                        val answer = snackbar.showSnackbar(
+                            resources.getString(R.string.err_no_speech_model),
+                            actionLabel = resources.getString(R.string.speech_download),
+                            withDismissAction = true,
+                        )
+                        if (answer == SnackbarResult.ActionPerformed) {
+                            PhoneApp.container(context).speechModel.download()
+                            snackbar.showSnackbar(resources.getString(R.string.speech_downloading_note))
+                        }
+                    } else {
+                        snackbar.showSnackbar(resources.getString(voiceErrorText(error)))
+                    }
+                }
             }
         })
     }
@@ -345,6 +362,7 @@ private fun EmptyChat(model: String?) {
 private fun voiceErrorText(error: VoiceError): Int = when (error) {
     VoiceError.NOTHING_HEARD -> R.string.err_nothing_heard
     VoiceError.NO_PERMISSION -> R.string.err_mic_permission
+    VoiceError.NO_MODEL -> R.string.err_no_speech_model
     VoiceError.UNAVAILABLE -> R.string.err_speech_unavailable
     VoiceError.OTHER -> R.string.err_speech
 }

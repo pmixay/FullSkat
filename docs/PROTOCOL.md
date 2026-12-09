@@ -12,8 +12,10 @@ FullSkat is installed (HTTPS only; a path is dropped), or installs one on a VDS 
 self-signed certificate is shown as its SHA-256 fingerprint (of the DER certificate) and, once trusted,
 pinned: the app accepts that certificate and no other. The watch gets the address and pin from the phone.
 
-Speech is recognised on the device, the watch and the phone with the same on-device model (`core`'s
-`LocalSpeech`); no audio is ever sent to the server.
+Speech is recognised on the devices, never on the server: the watch with its own small model (`LocalSpeech`), the
+phone with GigaAM-v4 (`GigaAmSpeech`, downloaded in the app from the GitHub release CI publishes, see `tools/gigaam`).
+With Better transcription the watch streams its microphone to the phone over the Wear OS data layer (`SpeechLink`);
+no audio is ever sent to the server.
 
 ## Conventions
 

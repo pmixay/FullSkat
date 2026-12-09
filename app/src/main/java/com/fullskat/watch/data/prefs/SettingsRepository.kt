@@ -14,7 +14,7 @@ private val Context.watchSettings by preferencesDataStore(name = "watch_settings
 
 /**
  * What the watch screens show and use: the account's shared preferences and the server's offer (from the core
- * session, synced with the phone) plus the settings that belong to this watch alone (vibration).
+ * session, synced with the phone) plus the settings that belong to this watch alone (vibration, Better transcription).
  */
 data class Settings(
     val paired: Boolean,
@@ -28,11 +28,14 @@ data class Settings(
     val defaultEffort: String?,
     val effectiveEffort: String?,
     val haptics: Boolean,
+    /** "Better transcription": recognise with GigaAM on the phone when it is in reach, else on the watch. */
+    val betterTranscription: Boolean = false,
 )
 
 class SettingsRepository(private val context: Context, private val session: SessionStore) {
     private object Keys {
         val HAPTICS = booleanPreferencesKey("haptics")
+        val BETTER_TRANSCRIPTION = booleanPreferencesKey("better_transcription")
     }
 
     val settings: Flow<Settings> = combine(session.state, context.watchSettings.data) { s, p ->
@@ -47,10 +50,13 @@ class SettingsRepository(private val context: Context, private val session: Sess
             defaultEffort = s.defaultEffort,
             effectiveEffort = s.effectiveEffort,
             haptics = p[Keys.HAPTICS] ?: true,
+            betterTranscription = p[Keys.BETTER_TRANSCRIPTION] ?: false,
         )
     }
 
     suspend fun current(): Settings = settings.first()
 
     suspend fun setHaptics(enabled: Boolean) = context.watchSettings.edit { it[Keys.HAPTICS] = enabled }
+
+    suspend fun setBetterTranscription(enabled: Boolean) = context.watchSettings.edit { it[Keys.BETTER_TRANSCRIPTION] = enabled }
 }

@@ -27,6 +27,8 @@
 
     <string name="settings_model">Model</string>
     <string name="settings_haptics">Vibration</string>
+    <string name="settings_better_transcription">Better transcription</string>
+    <string name="settings_better_transcription_desc">GigaAM on the phone; on the watch when it is away</string>
     <string name="settings_assistant">Set as assistant</string>
     <string name="settings_assistant_desc">Opens system settings. Choose FullSkat as the digital assistant app.</string>
     <string name="settings_version">Version %1$s</string>

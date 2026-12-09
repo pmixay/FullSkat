@@ -10,6 +10,7 @@ import com.fullskat.core.net.ApiException
 import com.fullskat.core.net.Device
 import com.fullskat.core.net.Prefs
 import com.fullskat.core.session.SessionState
+import com.fullskat.phone.speech.ModelState
 import com.fullskat.phone.PhoneContainer
 import com.fullskat.phone.wear.LinkEvent
 import kotlinx.coroutines.CancellationException
@@ -24,6 +25,12 @@ import kotlinx.coroutines.launch
 class SettingsViewModel(private val app: PhoneContainer) : ViewModel() {
     private val core = app.core
     val session: StateFlow<SessionState?> = core.session.state.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** GigaAM, the phone's speech model: download, progress, delete (it runs in the app's scope, not this screen's). */
+    val speechModel: StateFlow<ModelState> = app.speechModel.state
+    fun downloadSpeechModel() = app.speechModel.download()
+    fun cancelSpeechModel() = app.speechModel.cancel()
+    fun deleteSpeechModel() = app.speechModel.delete()
 
     /** The server's address as the user chose it, without the scheme. */
     val serverAddress: String get() = core.api.endpoint?.url?.removePrefix("https://").orEmpty()

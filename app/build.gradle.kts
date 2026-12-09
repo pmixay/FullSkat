@@ -1,8 +1,47 @@
+import java.net.URI
+import java.security.MessageDigest
 import java.util.Properties
+import javax.inject.Inject
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+}
+
+// The watch's own Russian speech recognition: sherpa-onnx runtime (AAR, see settings.gradle.kts) plus the streaming
+// Zipformer "small-ru-vosk" model (int8, ~23 MB). The model is downloaded at build time, verified and packed into the
+// watch APK's assets (asr/ru/); it is not kept in git. Only the watch carries it: the phone recognises speech with
+// GigaAM-v4, downloaded in the app, and so does the watch through the phone with "Better transcription" on.
+val asrModelUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-small-ru-vosk-int8-2025-08-16.tar.bz2"
+val asrModelSha256 = "6ba68a01ff3c5445aaf2d61e9b97b026f1149dcc9049d11af3f44f55176341d8"
+val asrModelFiles = listOf("encoder.int8.onnx", "decoder.onnx", "joiner.int8.onnx", "tokens.txt")
+
+abstract class FetchAsrModel : DefaultTask() {
+    @get:Input abstract val url: Property<String>
+    @get:Input abstract val sha256: Property<String>
+    @get:Input abstract val files: ListProperty<String>
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+    @get:Inject abstract val archives: ArchiveOperations
+    @get:Inject abstract val fileSystem: FileSystemOperations
+
+    @TaskAction
+    fun fetch() {
+        val archive = temporaryDir.resolve("model.tar.bz2")
+        fun digest() = MessageDigest.getInstance("SHA-256").digest(archive.readBytes()).joinToString("") { "%02x".format(it) }
+        if (!archive.exists() || digest() != sha256.get()) {
+            URI(url.get()).toURL().openStream().use { input -> archive.outputStream().use { input.copyTo(it) } }
+            check(digest() == sha256.get()) { "Checksum mismatch for ${url.get()}" }
+        }
+        val wanted = files.get()
+        fileSystem.copy {
+            from(archives.tarTree(archives.bzip2(archive))) {
+                include(wanted.map { "*/$it" })
+                eachFile { path = name }
+            }
+            includeEmptyDirs = false
+            into(outputDir.get().asFile.resolve("asr/ru"))
+        }
+    }
 }
 
 // Release signing: uses a keystore from environment variables (CI secrets) when present,
@@ -62,7 +101,7 @@ android {
 
     androidResources {
         localeFilters += listOf("en", "ru")
-        // The speech model (core, asr/ru) is stored compressed (25 MB -> ~20 MB): LocalSpeech copies it out of the APK
+        // The speech model (asr/ru) is stored compressed (25 MB -> ~20 MB): LocalSpeech copies it out of the APK
         // once per installed build into internal storage and loads it from there, so it is inflated only on that first start.
     }
 
@@ -93,6 +132,18 @@ android {
         // compressed it takes ~16 MB for both; the installer unpacks only the watch's own ABI. This keeps the APK small
         // to copy and to carry inside the phone app, at no extra storage on the watch.
         jniLibs.useLegacyPackaging = true
+    }
+}
+
+val fetchAsrModel = tasks.register<FetchAsrModel>("fetchAsrModel") {
+    url.set(asrModelUrl)
+    sha256.set(asrModelSha256)
+    files.set(asrModelFiles)
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(fetchAsrModel, FetchAsrModel::outputDir)
     }
 }
 
@@ -130,6 +181,7 @@ dependencies {
     implementation(libs.play.services.wearable)
     implementation(libs.kotlinx.coroutines.play.services)
     implementation(libs.concurrent.futures)
+    implementation("com.k2fsa.sherpa:sherpa-onnx-static-link-onnxruntime:${libs.versions.sherpaOnnx.get()}@aar")
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation(libs.junit)

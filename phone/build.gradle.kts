@@ -1,6 +1,7 @@
 // The phone app: choosing or installing the server, sign-up, chat by text, voice and images, models and settings,
 // linking the watch, the server owner's settings (gateway, Codex LB accounts). Everything
 // it shares with the watch (API client, synced dialogs, chat, renderer) lives in :core.
+import java.util.Properties
 import javax.inject.Inject
 
 plugins {
@@ -79,6 +80,12 @@ val bundleLiteRpk = tasks.register<BundleLiteRpk>("bundleLiteRpk") {
     outputDir.set(layout.buildDirectory.dir("generated/liteAssets"))
 }
 
+// GigaAM-v4, the phone's speech model, is not in the APK: Settings downloads it from the GitHub release that CI
+// publishes (job gigaam-model, tools/gigaam/model.properties names the release).
+val gigaam = Properties().apply {
+    rootProject.layout.projectDirectory.file("tools/gigaam/model.properties").asFile.inputStream().use { load(it) }
+}
+
 // Release signing: uses a keystore from environment variables (CI secrets) when present,
 // otherwise falls back to the debug keystore so every build produces an installable APK.
 val releaseKeystore = System.getenv("FULLSKAT_KEYSTORE_FILE")?.let { file(it) }?.takeIf { it.exists() }
@@ -95,6 +102,12 @@ android {
         versionName = System.getenv("FULLSKAT_VERSION_NAME") ?: "1.0.0"
         // Conscrypt and SPAKE2 (the watch installer) ship x86 libraries too; phones are arm.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        buildConfigField(
+            "String",
+            "GIGAAM_URL",
+            "\"https://github.com/${gigaam.getProperty("repository")}/releases/download/${gigaam.getProperty("tag")}/\"",
+        )
+        buildConfigField("String", "GIGAAM_TAG", "\"${gigaam.getProperty("tag")}\"")
     }
 
     signingConfigs {
@@ -149,6 +162,8 @@ android {
                     "--add-opens=java.base/java.io=ALL-UNNAMED",
                     "--add-opens=java.base/java.util=ALL-UNNAMED",
                 )
+                // ./gradlew :phone:testDebugUnitTest -Pgigaam=<dir> runs GigaAmStreamTest on a model made by tools/gigaam/export.py.
+                providers.gradleProperty("gigaam").orNull?.let { dir -> it.systemProperty("fullskat.gigaam.dir", dir) }
                 if (providers.gradleProperty("screenshots").isPresent) {
                     it.systemProperty("fullskat.screenshots", "true")
                     it.systemProperty("roborazzi.test.record", "true")
@@ -171,6 +186,8 @@ android {
 // would shadow it in JVM tests and fail to load.
 configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configureEach {
     exclude(group = "org.conscrypt", module = "conscrypt-android")
+    // The same for ONNX Runtime: JVM tests use the desktop build (same API, natives for the build machine).
+    exclude(group = "com.microsoft.onnxruntime", module = "onnxruntime-android")
 }
 
 androidComponents {
@@ -215,9 +232,12 @@ dependencies {
     implementation(libs.kotlinx.coroutines.play.services)
     // Installing the server on a VDS over SSH (password login), first launch.
     implementation(libs.jsch)
+    // Speech recognition with GigaAM-v4 (downloaded in Settings, see tools/gigaam): ONNX Runtime runs its streaming graphs.
+    implementation(libs.onnxruntime.android)
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation(libs.junit)
+    testImplementation(libs.onnxruntime.jvm) // the desktop runtime for JVM tests (see the exclusion above)
     testImplementation("com.squareup.okhttp3:mockwebserver:${libs.versions.okhttp.get()}")
     testImplementation("org.json:json:20260814") // the real org.json for JVM tests (android.jar only has stubs)
     testImplementation("org.robolectric:robolectric:4.17")

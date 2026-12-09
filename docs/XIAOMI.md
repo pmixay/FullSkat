@@ -204,8 +204,9 @@ and the call recorder use its microphone. FullSkat does the same (`HeadsetMic`):
 1. On `listen`, the phone routes call audio to the watch: `AudioManager.setCommunicationDevice(<the watch's SCO
    device>)`, and waits until the route is up.
 2. The phone records the watch microphone itself (`AudioCapture`, VOICE_COMMUNICATION, 16 kHz, the watch's SCO
-   device preferred), sends the voice level to the watch and recognises the sound with FullSkat's own on-device model
-   (`LocalSpeech`, the Wear watch app's), as the phone's dictation does.
+   device preferred), sends the voice level to the watch and recognises the sound with GigaAM-v4 on the phone
+   (`GigaAmSpeech`), as the phone's dictation does. Without the model downloaded (Settings → Speech recognition) the
+   watch gets a `voice` error whose text says where to download it.
 3. Partial words go to the watch as `heard`. `stop` (tap on the watch), or 2.5 s of quiet after words, gives the
    final text. The route is then released. The question goes through the phone's normal chat (`ChatTurns`), so it
    also appears on the phone and on a Wear watch.

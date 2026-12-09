@@ -11,8 +11,9 @@ import com.fullskat.core.audio.AudioFrame
 import com.fullskat.core.audio.EndpointDetector
 import com.fullskat.core.audio.untilEndpoint
 import com.fullskat.core.speech.ListenEvent
-import com.fullskat.core.speech.LocalSpeech
 import com.fullskat.core.speech.SpeechEngine
+import com.fullskat.phone.PhoneApp
+import com.fullskat.phone.speech.GigaAmSpeech
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,18 +30,26 @@ import kotlinx.coroutines.launch
 import kotlin.math.ln
 
 /** Why dictation stopped without text. */
-enum class VoiceError { NOTHING_HEARD, NO_PERMISSION, UNAVAILABLE, OTHER }
+enum class VoiceError {
+    NOTHING_HEARD,
+    NO_PERMISSION,
+
+    /** GigaAM is not downloaded yet (Settings → Speech recognition). */
+    NO_MODEL,
+    UNAVAILABLE,
+    OTHER,
+}
 
 /**
- * Dictation with FullSkat's own on-device recogniser, the one the watch uses ([LocalSpeech]: sherpa-onnx with the
- * streaming Russian Zipformer model), not Android's or Google's. Audio never leaves the phone. Words arrive while the
- * user speaks; the utterance ends after 2.5 s of quiet once words were heard (as on the watch), on [stop], or after
- * 30 s of silence. [Listener.onFinal] or [Listener.onError] ends a session. Main thread only.
+ * Dictation with GigaAM-v4 on the phone ([GigaAmSpeech], downloaded in Settings), the only recogniser the phone
+ * uses: not Android's or Google's. Audio never leaves the phone. Words arrive while the user speaks; the utterance ends
+ * after 2.5 s of quiet once words were heard (as on the watch), on [stop], or after 30 s of silence. Without the model
+ * it fails at once with [VoiceError.NO_MODEL]. [Listener.onFinal] or [Listener.onError] ends a session. Main thread only.
  */
 class VoiceInput(
     private val context: Context,
     private val listener: Listener,
-    private val engine: () -> SpeechEngine = { shared(context) },
+    private val engine: () -> SpeechEngine = { PhoneApp.container(context).speech },
 ) {
     interface Listener {
         fun onPartial(text: String)
@@ -56,8 +65,8 @@ class VoiceInput(
     /** Counts sessions, so a late level from an ended one is dropped. */
     private var session = 0
 
-    /** The model is part of the app. */
-    val available: Boolean get() = true
+    /** The recogniser can run (GigaAM is downloaded). */
+    val available: Boolean get() = engine().available
 
     val listening: Boolean get() = job?.isActive == true
 
@@ -69,6 +78,10 @@ class VoiceInput(
         destroy()
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             listener.onError(VoiceError.NO_PERMISSION)
+            return
+        }
+        if (!engine().available) {
+            listener.onError(VoiceError.NO_MODEL)
             return
         }
         val id = ++session
@@ -83,7 +96,13 @@ class VoiceInput(
                 onFailure = { e ->
                     if (e is CancellationException) return@fold
                     Log.w(TAG, "dictation failed", e)
-                    listener.onError(if (e is SpeechFailure) VoiceError.UNAVAILABLE else VoiceError.OTHER)
+                    listener.onError(
+                        when {
+                            e is SpeechFailure && e.code == GigaAmSpeech.NO_MODEL -> VoiceError.NO_MODEL
+                            e is SpeechFailure -> VoiceError.UNAVAILABLE
+                            else -> VoiceError.OTHER
+                        },
+                    )
                 },
             )
         }
@@ -111,7 +130,7 @@ class VoiceInput(
                     listener.onPartial(ev.text)
                 }
                 is ListenEvent.Final -> final = ev.text
-                is ListenEvent.Error -> throw SpeechFailure(ev.message)
+                is ListenEvent.Error -> throw SpeechFailure(ev.code, ev.message)
             }
         }
         final?.takeIf { it.isNotBlank() } ?: last
@@ -130,18 +149,10 @@ class VoiceInput(
         stopSignal = null
     }
 
-    private class SpeechFailure(message: String) : Exception(message)
+    private class SpeechFailure(val code: String, message: String) : Exception(message)
 
     companion object {
         private const val TAG = "VoiceInput"
-        @Volatile private var engineInstance: LocalSpeech? = null
-
-        /** One recogniser for the app: the model is loaded once and kept while the app runs. */
-        fun shared(context: Context): LocalSpeech =
-            engineInstance ?: synchronized(this) {
-                engineInstance ?: LocalSpeech(context.applicationContext).also { engineInstance = it }
-            }
-
         /** A frame's loudness (RMS, 0..1 of full scale) as 0..1 for the level meter: quiet room 0, loud speech 1. */
         fun level(rms: Float): Float = (ln(rms.coerceAtLeast(QUIET) / QUIET) / ln(LOUD / QUIET)).coerceIn(0f, 1f)
 

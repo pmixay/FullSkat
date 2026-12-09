@@ -27,10 +27,6 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <queries>
-        <!-- SpeechRecognizer needs to see the system recognition service (package visibility, API 30+). -->
-        <intent>
-            <action android:name="android.speech.RecognitionService" />
-        </intent>
         <!-- The camera app that takes a picture for an attachment. -->
         <intent>
             <action android:name="android.media.action.IMAGE_CAPTURE" />
@@ -96,6 +92,16 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <!-- The watch's "Better transcription": it streams its microphone here and GigaAM recognises it. -->
+        <service
+            android:name=".wear.SpeechChannelService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.CHANNEL_EVENT" />
+                <data android:scheme="wear" android:host="*" android:path="/fullskat/speech" />
+            </intent-filter>
+        </service>
 
         <!-- Linking a watch over the Wear OS data layer: the watch app asks, the phone answers with its session. -->
         <service

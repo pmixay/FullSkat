@@ -26,6 +26,8 @@
 
     <string name="settings_model">Модель</string>
     <string name="settings_haptics">Вибрация</string>
+    <string name="settings_better_transcription">Лучшее распознавание</string>
+    <string name="settings_better_transcription_desc">GigaAM на телефоне; без телефона — на часах</string>
     <string name="settings_assistant">Сделать ассистентом</string>
     <string name="settings_assistant_desc">Откроет системные настройки. Выберите FullSkat как приложение цифрового ассистента.</string>
     <string name="settings_version">Версия %1$s</string>
