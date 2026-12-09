@@ -84,6 +84,12 @@ class WatchLinker(private val context: Context, private val app: PhoneContainer)
             fail(nodeId, WatchLink.Errors.SIGNED_OUT)
             return
         }
+        // Watches of older builds ask while already linked, at every offer: re-linking one would only replace its
+        // token (and announce a link that changes nothing). Skip a watch this account already has.
+        if (request.signedIn == null && alreadyLinked(request.deviceId)) {
+            Log.i(TAG, "${request.deviceName.ifBlank { nodeName }} is already linked: not linking it again")
+            return
+        }
         _events.tryEmit(LinkEvent.Linking(nodeName))
         try {
             val session = app.core.account.addDevice(request.deviceId, request.deviceName.ifBlank { nodeName }, DeviceKind.WATCH)
@@ -100,6 +106,14 @@ class WatchLinker(private val context: Context, private val app: PhoneContainer)
             Log.w(TAG, "Could not send the link to the watch: ${e.message}")
             _events.tryEmit(LinkEvent.Failed(WatchLink.Errors.OFFLINE))
         }
+    }
+
+    private suspend fun alreadyLinked(deviceId: String): Boolean = try {
+        app.core.account.devices().any { it.id == deviceId }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: ApiException) {
+        false // offline: linking fails anyway and says so
     }
 
     fun linked(name: String) {

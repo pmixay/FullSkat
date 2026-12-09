@@ -40,8 +40,13 @@ class PhoneLink(private val context: Context, private val core: FullSkatCore, pr
     private val messages get() = Wearable.getMessageClient(context)
     private var askedAt = 0L
 
-    /** The phone's link screen offers a link: ask that phone (once per offer burst, see [ASK_GAP_MS]). */
+    /**
+     * The phone's link screen offers a link: ask that phone (once per offer burst, see [ASK_GAP_MS]). A linked watch
+     * ignores offers: asking would make the phone replace its session (and announce a link) for nothing. To move it
+     * to another account, unlink it first (Settings → Unlink this watch).
+     */
     suspend fun onOffer(nodeId: String) {
+        if (core.session.current().signedIn) return
         val now = System.currentTimeMillis()
         // The phone repeats its offer while it searches; one request at a time, so it makes one token for us.
         if (_state.value == PhoneLinkState.Linking && now - askedAt < ASK_GAP_MS) return
@@ -73,7 +78,7 @@ class PhoneLink(private val context: Context, private val core: FullSkatCore, pr
     }
 
     private suspend fun request(nodeId: String): Boolean = try {
-        val r = WatchLink.Request(core.session.deviceId(), deviceName())
+        val r = WatchLink.Request(core.session.deviceId(), deviceName(), signedIn = false)
         messages.sendMessage(nodeId, WatchLink.REQUEST, WatchLink.requestBytes(r)).await()
         true
     } catch (e: CancellationException) {

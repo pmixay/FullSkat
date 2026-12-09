@@ -59,17 +59,26 @@ object WatchLink {
         const val NOT_CONNECTED = "not_connected"
     }
 
-    data class Request(val deviceId: String, val deviceName: String)
+    /**
+     * A watch asks to be linked. [signedIn] is false from watches that only ask while unlinked (this build); null from
+     * older builds, which also asked while already linked: the phone then skips a watch already on its account.
+     */
+    data class Request(val deviceId: String, val deviceName: String, val signedIn: Boolean? = null)
 
     /** What the watch needs to be linked: where the server is and the session made for it. */
     data class Grant(val endpoint: ServerEndpoint, val session: Session)
 
     fun requestBytes(r: Request): ByteArray =
-        JSONObject().put("device_id", r.deviceId).put("device_name", r.deviceName).toString().toByteArray()
+        JSONObject().put("device_id", r.deviceId).put("device_name", r.deviceName)
+            .apply { if (r.signedIn != null) put("signed_in", r.signedIn) }.toString().toByteArray()
 
     fun request(bytes: ByteArray): Request? = runCatching {
         val o = JSONObject(String(bytes))
-        Request(o.getString("device_id").takeIf { it.isNotBlank() } ?: return null, o.optString("device_name"))
+        Request(
+            o.getString("device_id").takeIf { it.isNotBlank() } ?: return null,
+            o.optString("device_name"),
+            if (o.has("signed_in")) o.getBoolean("signed_in") else null,
+        )
     }.getOrNull()
 
     fun grantBytes(g: Grant): ByteArray {
