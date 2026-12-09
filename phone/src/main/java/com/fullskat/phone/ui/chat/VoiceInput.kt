@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.consumeAsFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.launch
 import kotlin.math.ln
@@ -42,9 +43,15 @@ enum class VoiceError {
 
 /**
  * Dictation with GigaAM-v4 on the phone ([GigaAmSpeech], downloaded in Settings), the only recogniser the phone
- * uses: not Android's or Google's. Audio never leaves the phone. Words arrive while the user speaks; the utterance ends
- * after 2.5 s of quiet once words were heard (as on the watch), on [stop], or after 30 s of silence. Without the model
- * it fails at once with [VoiceError.NO_MODEL]. [Listener.onFinal] or [Listener.onError] ends a session. Main thread only.
+ * uses: not Android's or Google's. Audio never leaves the phone. Without the model it fails at once with
+ * [VoiceError.NO_MODEL]. [Listener.onFinal] or [Listener.onError] ends a session. Main thread only. Two ways ([Mode]):
+ *
+ * * [Mode.LIVE] (a Xiaomi watch's headset microphone): words arrive while the user speaks; the utterance ends after
+ *   2.5 s of quiet once words were heard (as on the watch), on [stop], or after 30 s of silence.
+ * * [Mode.RECORD] (the phone's mic button): it records until [stop], recognises the whole recording once it ends
+ *   ([Listener.onRecognising], then the text), and shows nothing while recording. It stops by itself after
+ *   [RECORD_QUIET_MS] in which nothing was heard (from the start, or since the voice was last heard); with nothing heard
+ *   at all it ends with [VoiceError.NOTHING_HEARD] without recognising.
  */
 class VoiceInput(
     private val context: Context,
@@ -56,7 +63,11 @@ class VoiceInput(
         fun onFinal(text: String)
         fun onLevel(value: Float)
         fun onError(error: VoiceError)
+        /** [Mode.RECORD]: recording ended, the recording is being recognised. */
+        fun onRecognising() {}
     }
+
+    enum class Mode { LIVE, RECORD }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val main = Handler(Looper.getMainLooper())
@@ -74,7 +85,7 @@ class VoiceInput(
      * Listens once. [frames]: the sound to recognise (16 kHz mono PCM16 frames, such as a Xiaomi watch's headset
      * microphone); the phone's microphone when null.
      */
-    fun start(frames: Flow<AudioFrame>? = null) {
+    fun start(frames: Flow<AudioFrame>? = null, mode: Mode = Mode.LIVE) {
         destroy()
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             listener.onError(VoiceError.NO_PERMISSION)
@@ -87,12 +98,13 @@ class VoiceInput(
         val id = ++session
         val stop = MutableSharedFlow<Unit>(replay = 1).also { stopSignal = it }
         job = scope.launch {
-            val result = runCatching { recognise(id, frames ?: AudioCapture().frames(), stop) }
+            val audio = frames ?: AudioCapture().frames()
+            val result = runCatching { if (mode == Mode.RECORD) record(id, audio, stop) else recognise(id, audio, stop) }
             if (id != session) return@launch
             job = null
             stopSignal = null
             result.fold(
-                onSuccess = { text -> if (text.isBlank()) listener.onError(VoiceError.NOTHING_HEARD) else listener.onFinal(text) },
+                onSuccess = { text -> if (text.isNullOrBlank()) listener.onError(VoiceError.NOTHING_HEARD) else listener.onFinal(text) },
                 onFailure = { e ->
                     if (e is CancellationException) return@fold
                     Log.w(TAG, "dictation failed", e)
@@ -136,6 +148,45 @@ class VoiceInput(
         final?.takeIf { it.isNotBlank() } ?: last
     }
 
+    /**
+     * [Mode.RECORD]: records until [stop] or [RECORD_QUIET_MS] without a voice, then recognises all of it at once. Null
+     * when the time ran out with nothing heard. The model loads while recording.
+     */
+    private suspend fun record(id: Int, frames: Flow<AudioFrame>, stop: MutableSharedFlow<Unit>): String? = coroutineScope {
+        val speech = engine()
+        val warm = if (speech.loaded) null else launch { speech.warmUp() }
+        val detector = EndpointDetector(silenceMs = RECORD_QUIET_MS, noSpeechTimeoutMs = RECORD_QUIET_MS, maxUtteranceMs = RECORD_MAX_MS)
+        val recording = java.io.ByteArrayOutputStream()
+        frames.untilEndpoint(detector, stopRequested = { stop.replayCache.isNotEmpty() }) { f ->
+            val value = level(f.rms)
+            main.post { if (id == session) listener.onLevel(value) }
+        }.collect { recording.write(it) }
+        val stopped = stop.replayCache.isNotEmpty()
+        // Ran out of time without a voice: nothing to recognise. A tap on stop always recognises (a quiet voice).
+        if (!stopped && !detector.speaking) return@coroutineScope null
+        main.post { if (id == session) listener.onRecognising() }
+        warm?.join()
+        val pcm = recording.toByteArray()
+        val chunks = flow {
+            var i = 0
+            while (i < pcm.size) {
+                emit(pcm.copyOfRange(i, minOf(pcm.size, i + AudioCapture.FRAME_BYTES)))
+                i += AudioCapture.FRAME_BYTES
+            }
+        }
+        var final: String? = null
+        var last = ""
+        speech.listen(chunks, MutableSharedFlow()).collect { ev -> // never stopped: all of it is recognised
+            when (ev) {
+                is ListenEvent.Partial -> last = ev.text
+                is ListenEvent.Final -> final = ev.text
+                is ListenEvent.Error -> throw SpeechFailure(ev.code, ev.message)
+                ListenEvent.Ready -> Unit
+            }
+        }
+        final?.takeIf { it.isNotBlank() } ?: last
+    }
+
     /** Stops listening; the text heard so far still arrives as the final result. */
     fun stop() {
         stopSignal?.tryEmit(Unit)
@@ -153,6 +204,12 @@ class VoiceInput(
 
     companion object {
         private const val TAG = "VoiceInput"
+
+        /** [Mode.RECORD] stops by itself after this long without a voice. */
+        const val RECORD_QUIET_MS = 15_000
+
+        /** [Mode.RECORD]'s longest recording. */
+        const val RECORD_MAX_MS = 3 * 60_000
         /** A frame's loudness (RMS, 0..1 of full scale) as 0..1 for the level meter: quiet room 0, loud speech 1. */
         fun level(rms: Float): Float = (ln(rms.coerceAtLeast(QUIET) / QUIET) / ln(LOUD / QUIET)).coerceIn(0f, 1f)
 

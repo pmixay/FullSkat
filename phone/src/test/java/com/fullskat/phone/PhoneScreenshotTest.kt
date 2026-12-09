@@ -11,7 +11,10 @@ import android.graphics.Shader
 import android.net.Uri
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
@@ -51,6 +54,9 @@ import com.fullskat.phone.chat.ChatError
 import com.fullskat.phone.chat.Draft
 import com.fullskat.phone.chat.Turn
 import com.fullskat.phone.ui.chat.ChatScreen
+import com.fullskat.phone.ui.chat.Composer
+import com.fullskat.phone.ui.chat.ComposerAction
+import com.fullskat.phone.ui.chat.MicState
 import com.fullskat.phone.ui.chat.ChatViewModel
 import com.fullskat.phone.ui.chat.ImageViewer
 import com.fullskat.phone.ui.dialogs.DialogsScreen
@@ -414,6 +420,26 @@ val area = PI * r * r // 28.27
         vm.addImages(listOf(Uri.fromFile(a), Uri.fromFile(b)))
         vm.setText("А здесь что? Сравни с первыми двумя фото")
         shot("08_chat_composer") { ChatScreen(vm, {}, {}) }
+    }
+
+    /** The composer: ready with a draft, recording (the mic is the stop button), recognising (the field locked). */
+    @Test fun chat_dictation() {
+        shot("08b_chat_dictation") {
+            Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                listOf(
+                    Triple("Сравни эти два", MicState.IDLE, 0f),
+                    Triple("Сравни эти два", MicState.RECORDING, 0.7f),
+                    Triple("Сравни эти два", MicState.RECOGNISING, 0f),
+                    Triple("", MicState.IDLE, 0f),
+                ).forEach { (text, mic, level) ->
+                    Composer(
+                        input = androidx.compose.ui.text.input.TextFieldValue(text), onInput = {}, images = emptyList(), onRemoveImage = {},
+                        uploading = null, action = ComposerAction.SEND, canSend = text.isNotEmpty(), mic = mic, level = level,
+                        canAttach = true, onGallery = {}, onCamera = {}, onAction = {}, onMic = {},
+                    )
+                }
+            }
+        }
     }
 
     @Test fun chat_uploading() {

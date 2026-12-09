@@ -57,6 +57,8 @@ class VoiceInputTest {
         var final: String? = null
         var error: VoiceError? = null
         val levels = mutableListOf<Float>()
+        var recognising = 0
+        override fun onRecognising() { recognising++ }
         override fun onPartial(text: String) { partials += text }
         override fun onFinal(text: String) { final = text }
         override fun onLevel(value: Float) { levels += value }
@@ -116,6 +118,51 @@ class VoiceInputTest {
         voice.stop()
         idleUntil { events.final != null }
         assertTrue(events.final!!.startsWith("слово"))
+    }
+
+    /** The phone's mic button: nothing shown while recording, all of it recognised once stop is tapped. */
+    @Test
+    fun recordModeRecognisesTheWholeRecordingAfterStop() {
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val engine = FakeEngine()
+        val events = Events()
+        val voice = VoiceInput(app, events) { engine }
+        var sent = 0
+        voice.start(flow { repeat(4) { emit(frame(true)); sent++; delay(2) }; while (true) { emit(frame(false)); sent++; delay(2) } }, VoiceInput.Mode.RECORD)
+        // 2.5 s of quiet after words (25 frames) does not end a recording.
+        idleUntil { sent > 60 }
+        assertEquals(null, events.final)
+        assertEquals(0, events.recognising)
+        assertTrue(events.partials.isEmpty())
+        voice.stop()
+        idleUntil { events.final != null || events.error != null }
+        assertEquals(1, events.recognising)
+        assertEquals("слово слово слово слово", events.final)
+        assertTrue(events.partials.isEmpty())
+        assertTrue(engine.warmed)
+    }
+
+    /** 15 s after the voice was last heard, the recording ends by itself and is recognised. */
+    @Test
+    fun recordModeEndsAfterQuietAndRecognises() {
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val events = Events()
+        VoiceInput(app, events) { FakeEngine() }.start(speech(loud = 2), VoiceInput.Mode.RECORD)
+        idleUntil { events.final != null || events.error != null }
+        assertEquals("слово слово", events.final)
+    }
+
+    /** 15 s with nothing heard: it gives up without recognising. */
+    @Test
+    fun recordModeTimesOutWithNothingHeard() {
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val events = Events()
+        var sent = 0
+        VoiceInput(app, events) { FakeEngine() }.start(flow { while (true) { emit(frame(false)); sent++; delay(1) } }, VoiceInput.Mode.RECORD)
+        idleUntil { events.final != null || events.error != null }
+        assertEquals(VoiceError.NOTHING_HEARD, events.error)
+        assertEquals(0, events.recognising)
+        assertTrue("about ${VoiceInput.RECORD_QUIET_MS / AudioCapture.FRAME_MS} frames, got $sent", sent in 145..170)
     }
 
     @Test

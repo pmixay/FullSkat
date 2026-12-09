@@ -57,6 +57,8 @@
     <string name="empty_dialog">Спросите что угодно: напишите, продиктуйте или прикрепите фото.</string>
     <string name="message_hint">Сообщение</string>
     <string name="listening">Слушаю…</string>
+    <string name="listening_tap_stop">Слушаю… Нажмите «стоп», когда закончите.</string>
+    <string name="recognising">Распознаю…</string>
     <string name="mic">Диктовать</string>
     <string name="mic_stop">Остановить диктовку</string>
     <string name="send">Отправить</string>

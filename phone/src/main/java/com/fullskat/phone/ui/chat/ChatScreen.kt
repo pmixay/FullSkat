@@ -98,22 +98,28 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onImage: (AttachmentRef) -
     val live = turn as? Turn.Answering
 
     // ---------------------------------------------------------------- voice input
-    var listening by remember { mutableStateOf(false) }
+    // The mic records until tapped again (or 15 s without a voice); the field stays locked until the whole recording
+    // is recognised, then the text joins what was typed before.
+    var mic by remember { mutableStateOf(MicState.IDLE) }
     var level by remember { mutableFloatStateOf(0f) }
     var voiceBase by remember { mutableStateOf("") }
     fun joined(spoken: String) = if (voiceBase.isBlank()) spoken else voiceBase.trimEnd() + " " + spoken
     val voice = remember {
         VoiceInput(context, object : VoiceInput.Listener {
-            override fun onPartial(text: String) = vm.setText(joined(text))
+            override fun onPartial(text: String) = Unit
+            override fun onRecognising() {
+                mic = MicState.RECOGNISING
+                level = 0f
+            }
             override fun onFinal(text: String) {
                 vm.setText(joined(text))
-                listening = false
+                mic = MicState.IDLE
             }
             override fun onLevel(value: Float) {
                 level = value
             }
             override fun onError(error: VoiceError) {
-                listening = false
+                mic = MicState.IDLE
                 scope.launch {
                     if (error == VoiceError.NO_MODEL) {
                         // The phone recognises speech only with GigaAM, downloaded once: offer it right here.
@@ -136,8 +142,9 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onImage: (AttachmentRef) -
     DisposableEffect(voice) { onDispose { voice.destroy() } }
     val startVoice = {
         voiceBase = vm.input.text
-        listening = true
-        voice.start()
+        level = 0f
+        mic = MicState.RECORDING
+        voice.start(mode = VoiceInput.Mode.RECORD)
     }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startVoice() else scope.launch { snackbar.showSnackbar(resources.getString(R.string.err_mic_permission)) }
@@ -176,13 +183,8 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onImage: (AttachmentRef) -
     val busy = turn is Turn.Uploading || turn is Turn.Waiting || turn is Turn.Answering
     val remoteStreaming = !busy && list.lastOrNull()?.let { vm.isLiveRemoteAnswer(it) } == true
     val hasDraft = vm.input.text.isNotBlank() || vm.images.isNotEmpty()
-    val action = when {
-        busy -> ComposerAction.STOP
-        listening -> ComposerAction.LISTENING
-        hasDraft -> ComposerAction.SEND
-        remoteStreaming -> ComposerAction.STOP
-        else -> ComposerAction.MIC
-    }
+    // Stops the answer that is arriving (also one asked from the watch, while there is no draft to send instead).
+    val action = if (busy || (remoteStreaming && !hasDraft)) ComposerAction.STOP else ComposerAction.SEND
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -234,6 +236,8 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onImage: (AttachmentRef) -
                     onRemoveImage = vm::removeImage,
                     uploading = turn as? Turn.Uploading,
                     action = action,
+                    canSend = hasDraft,
+                    mic = mic,
                     level = level,
                     canAttach = remaining > 0,
                     onGallery = {
@@ -252,19 +256,18 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onImage: (AttachmentRef) -
                     },
                     onAction = {
                         when (action) {
-                            ComposerAction.MIC -> {
+                            ComposerAction.SEND -> if (mic == MicState.IDLE && vm.send()) follow = true
+                            ComposerAction.STOP -> vm.stop()
+                        }
+                    },
+                    onMic = {
+                        when (mic) {
+                            MicState.IDLE -> {
                                 val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
                                 if (granted) startVoice() else micPermission.launch(Manifest.permission.RECORD_AUDIO)
                             }
-                            ComposerAction.LISTENING -> voice.stop()
-                            ComposerAction.SEND -> {
-                                if (listening) {
-                                    voice.destroy()
-                                    listening = false
-                                }
-                                if (vm.send()) follow = true
-                            }
-                            ComposerAction.STOP -> vm.stop()
+                            MicState.RECORDING -> voice.stop()
+                            MicState.RECOGNISING -> Unit
                         }
                     },
                     banner = {

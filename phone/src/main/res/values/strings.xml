@@ -59,6 +59,8 @@
     <string name="empty_dialog">Ask anything: type, dictate or attach a photo.</string>
     <string name="message_hint">Message</string>
     <string name="listening">Listening…</string>
+    <string name="listening_tap_stop">Listening… Tap stop when you are done.</string>
+    <string name="recognising">Recognising…</string>
     <string name="mic">Dictate</string>
     <string name="mic_stop">Stop dictation</string>
     <string name="send">Send</string>
