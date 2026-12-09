@@ -169,4 +169,14 @@ class XiaomiProtocolTest {
         assertNull(XiaomiCommands.appPayload(rpk(0) { message(22) { message(1) { bytes(9, hello) } } }, app))
         assertNull(XiaomiCommands.appPayload(rpk(6) { message(22) { message(7) { string(1, app) } } }, app))
     }
+
+    @Test fun theWatchSaysWhenFullSkatLiteStarts() {
+        // As a Redmi Watch sent it whenever FullSkat Lite was opened: {1=20, 2=6, 22={5={1=id, 2=sha}}}.
+        val body = "2a2a0a12636f6d2e66756c6c736b61742e70686f6e651214383e40c4a180876d76b830b9e358bda92322c487".unhex()
+        val started = Command.parse(ProtoWriter().varint(1, Command.RPK).varint(2, 6).bytes(22, body).toByteArray())
+        assertTrue(XiaomiCommands.appStarted(started, "com.fullskat.phone"))
+        assertTrue(!XiaomiCommands.appStarted(started, "com.other"))
+        assertNull(XiaomiCommands.appPayload(started, "com.fullskat.phone"))
+        assertTrue(!XiaomiCommands.appStarted(rpk(8) { message(22) { message(5) { string(1, "com.fullskat.phone") } } }, "com.fullskat.phone"))
+    }
 }

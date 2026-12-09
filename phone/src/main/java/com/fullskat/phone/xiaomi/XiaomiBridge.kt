@@ -161,6 +161,11 @@ class XiaomiBridge(private val container: PhoneContainer) {
                         if (c.type == Command.SYSTEM && c.subtype == 1) {
                             c.body.message(4)?.message(2)?.message(1)?.int(1)?.let { level -> _status.update { it.copy(battery = level) } }
                         }
+                        // Everything else the watch sends goes to Details (quick-app commands: QuickAppChannel), so a
+                        // quick app's messages show up whatever command the firmware puts them in.
+                        val known = c.type == Command.AUTH || c.type == Command.RPK || c.type == Command.DATA_UPLOAD ||
+                            (c.type == Command.SYSTEM && c.subtype in 1..3)
+                        if (!known) log("watch ${c.type}/${c.subtype}: ${c.body.toString().take(300)}")
                     }
                 }
                 if (link.state.first { it == XiaomiLink.State.READY || it == XiaomiLink.State.CLOSED } == XiaomiLink.State.READY) {
@@ -216,9 +221,13 @@ class XiaomiBridge(private val container: PhoneContainer) {
         }
     }
 
-    /** Tells the watch app it is linked (or not) now. */
+    /**
+     * Tells the watch app it is linked (or not) now, if it is running: it is told again whenever it starts. Sending
+     * while it is closed would have to launch it (20/4), and an app the phone launched shows a blank screen.
+     */
     fun pushState() {
         val session = lite ?: return
+        if (channel?.isOpen != true) return
         scope.launch { runCatching { session.sendState() } }
     }
 

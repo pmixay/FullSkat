@@ -119,6 +119,17 @@ object XiaomiCommands {
         return c.body.allBytes().firstOrNull { QuickAppChannel.decode(it) != null }
     }
 
+    /**
+     * Whether [c] is the watch's 20/6 for [appId]: `{22: {5: {1: id, 2: sha}}}`, sent when the quick app starts and in
+     * answer to [rpkOpen]. Without an app id it is taken as ours (the phone opened no other app).
+     */
+    fun appStarted(c: Command, appId: String): Boolean {
+        if (c.type != Command.RPK || c.subtype != 6) return false
+        val rpk = c.body.message(22)
+        val id = rpk?.message(5)?.string(1) ?: rpk?.message(6)?.message(1)?.string(1)
+        return id == null || id == appId
+    }
+
     /** Type-20 replies that never carry a quick app's message. */
     private val QUIET_RPK = setOf(0, 1, 2, 3)
 }

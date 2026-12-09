@@ -13,10 +13,14 @@ class QuickAppChannel(private val link: XiaomiLink, val appId: String, private v
     @Volatile private var sha: ByteArray? = null
     @Volatile private var open = false
 
+    /** The quick app's channel is up: the app runs on the watch (it said so with 20/6, or answered our 20/4). */
+    val isOpen: Boolean get() = open
+
     /** What the quick app sends, decoded to its JSON message. */
     val messages: Flow<JSONObject> = link.commands.mapNotNull { c ->
         onCommand(c)
         val message = XiaomiCommands.appPayload(c, appId)?.let(::decode)
+            ?: if (XiaomiCommands.appStarted(c, appId)) JSONObject().put("t", STARTED) else null
         when {
             message != null -> log("watch ${c.type}/${c.subtype}: ${message.optString("t")}")
             // Anything else the watch says about quick apps goes to Details: the format the firmware uses for app
@@ -98,6 +102,13 @@ class QuickAppChannel(private val link: XiaomiLink, val appId: String, private v
     }
 
     companion object {
+        /**
+         * Not a message of the app's own: the watch's 20/6 for FullSkat Lite, which it sends whenever the app starts
+         * (and in answer to 20/4). The app's own messages (`hello`) do not reach the phone on every firmware, so the
+         * phone answers this one as it answers `hello`.
+         */
+        const val STARTED = "started"
+
         /** The watch sends `{m: "<json>"}` (system.interconnect's data object); plain JSON is accepted too. */
         fun decode(payload: ByteArray): JSONObject? {
             val o = runCatching { JSONObject(payload.toString(Charsets.UTF_8)) }.getOrNull() ?: return null

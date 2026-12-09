@@ -51,6 +51,12 @@ class LiteSession(
         val d = m.optString("d")
         when (t) {
             "hello" -> sendState()
+            // FullSkat Lite started on the watch: it shows "link needed" until it hears from the phone, and its own
+            // `hello` and `list` may never arrive, so the phone says what it would answer to both.
+            QuickAppChannel.STARTED -> {
+                sendState()
+                if (linked()) sendDialogs()
+            }
             "list" -> sendDialogs()
             "open" -> sendMessages(d)
             "del" -> if (d.isNotEmpty()) core.sync.deleteDialog(d)

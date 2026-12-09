@@ -4,6 +4,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -147,9 +149,10 @@ class FakeWatchTest {
         }
 
         val app = QuickAppChannel(link, appId)
-        val incoming = async { withTimeout(10_000) { app.messages.first() } }
+        // The watch's answer to 20/4 (20/6) reads as "started", then comes the app's own message.
+        val incoming = async { withTimeout(10_000) { app.messages.take(2).toList().map { it.getString("t") } } }
         assertTrue(app.send(JSONObject().put("t", "state").put("linked", true)))
-        assertEquals("list", incoming.await().getString("t"))
+        assertEquals(listOf(QuickAppChannel.STARTED, "list"), incoming.await())
 
         val zip = java.io.ByteArrayOutputStream().also { out ->
             java.util.zip.ZipOutputStream(out).use { z ->

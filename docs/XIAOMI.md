@@ -159,8 +159,13 @@ watch (`FakeWatchTest`).
   - Then the blob `00 40 MD5 size data CRC32`, in parts of (chunk − 4) bytes, each with total and index, on channel 2.
   - The watch confirms with 20/2.
 * **Quick-app messages**:
-  - 20/0 lists installed apps (their id and hash are needed below). 20/4 opens the app channel, and the watch answers
-    20/6. 20/8 carries one message (`RpkMessage {app, payload}`).
+  - 20/0 lists installed apps (their id and hash are needed below). 20/4 opens the app channel (it also launches the
+    app), and the watch answers 20/6. 20/8 carries one message (`RpkMessage {app, payload}`).
+  - The watch also sends 20/6 `{22: {5: {1: id, 2: sha}}}` on its own whenever the quick app starts (seen on a Redmi
+    Watch 6 Lite). FullSkat answers it like `hello`: `state`, `settings` and, when linked, `dialogs`. The app's own
+    `hello` did not reach the phone on that watch, so this is what links it.
+  - The phone sends unasked only while the app runs (after a 20/6): sending to a closed app means launching it with
+    20/4, and an app the phone launched showed a blank grey screen.
   - The watch → phone direction is not publicly documented. FullSkat reads the message part of `RpkMessage` (22.9.2)
     first, then any value anywhere in a type-20 command (except the list and install replies) that reads as a FullSkat
     Lite message: `{"m":"<json>"}` (what `interconnect.send({data:{m}})` produces), `{"data":{"m"}}` or bare JSON.
