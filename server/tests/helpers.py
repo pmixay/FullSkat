@@ -126,9 +126,10 @@ def bearer(token: str) -> dict[str, str]:
 def parse_sse(body: str) -> list[tuple[str, dict]]:
     events = []
     for block in body.strip().split("\n\n"):
-        if not block.strip():
+        fields = [line for line in block.splitlines() if not line.startswith(":")]  # comments: keep-alives
+        if not fields:
             continue
-        lines = dict(line.split(": ", 1) for line in block.splitlines())
+        lines = dict(line.split(": ", 1) for line in fields)
         events.append((lines["event"], json.loads(lines["data"])))
     return events
 
@@ -206,17 +207,20 @@ class AsgiStream:
         await self.disconnect()
 
     async def next_event(self, timeout: float = 5.0) -> tuple[str, dict] | None:
-        """The next SSE event, or None when the response ended."""
-        while "\n\n" not in self._buffer:
-            if self.ended:
-                return None
-            chunk = await asyncio.wait_for(self._chunks.get(), timeout)
-            if chunk is None:
-                self.ended = True
-                continue
-            self._buffer += chunk.decode()
-        block, self._buffer = self._buffer.split("\n\n", 1)
-        return parse_sse(block + "\n\n")[0]
+        """The next SSE event (comments, the keep-alives, are skipped), or None when the response ended."""
+        while True:
+            while "\n\n" not in self._buffer:
+                if self.ended:
+                    return None
+                chunk = await asyncio.wait_for(self._chunks.get(), timeout)
+                if chunk is None:
+                    self.ended = True
+                    continue
+                self._buffer += chunk.decode()
+            block, self._buffer = self._buffer.split("\n\n", 1)
+            events = parse_sse(block + "\n\n")
+            if events:
+                return events[0]
 
     async def until(self, name: str, timeout: float = 5.0) -> list[tuple[str, dict]]:
         """Events up to and including the first one called `name`."""

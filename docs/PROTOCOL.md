@@ -118,7 +118,10 @@ the watch app `fullskat_watch`. Payloads are UTF-8 JSON:
 1. The phone starts; the watch only waits. While Link a device is open the phone sends `/fullskat/link-offer`
    (empty) every 4 s to the reachable `fullskat_watch` nodes, or to every connected node when none advertises
    the capability, and stops as soon as a watch asks. The watch asks once per offer burst (30 s).
-2. The watch sends `/fullskat/link-request` `{"device_id": "...", "device_name": "..."}` to the phone.
+2. The watch sends `/fullskat/link-request` `{"device_id": "...", "device_name": "...", "signed_in": false}` to
+   the phone. A linked watch ignores offers (to move it to another account, unlink it first). Requests without
+   `signed_in` come from older watch builds, which asked while linked too: the phone skips those whose
+   `device_id` is already among its account's devices, so it neither replaces their token nor announces a link.
 3. The phone calls `POST /v1/devices` and answers `/fullskat/link`
    `{"url": "https://host:8443", "pin": "<sha-256 hex, only for a pinned server>", "token": "...",
    "server_name": "...", "user": User, "device": Device, "info": {...model info}}`, or
@@ -306,6 +309,11 @@ Images a user attaches to a message (from the gallery or the camera).
   nothing (`204`); an unknown message is `404 not_found`.
 * If the answer is deleted while it streams (its message or dialog), it stops and the stream ends with a
   `done` whose `message` is the tombstone.
+* The response starts with an SSE comment (`: accepted`) and repeats one (`: keep-alive`) after every 25 s
+  without an event, while the model thinks or searches; clients ignore comments. A `200` therefore means the
+  question is saved: the apps mark a question "not sent" only when the request got no response at all (and
+  never over a copy of it that sync already brought), and send it again under the same `message.id` and
+  `answer_id` (derived from the message id), so a question that did arrive is not asked twice.
 * Response events:
   * `event: thinking` `data: {"text": "partial piece"}` (many): the model's reasoning summary, before or
     between `delta`s; absent when the model sent none or the server has `SHOW_THINKING=false`.

@@ -222,7 +222,7 @@ class ApiClientTest {
                 "event: delta\ndata: {\"text\":\"never read\"}\n\n",
         )
         val events = api.chat("tok", ChatRequest("d", "q", "Привет?", listOf("a_1"), 5, "ans", "ru-RU", webSearch = false)).toList()
-        assertEquals(listOf(ChatEvent.Thinking("Хм. "), ChatEvent.Delta("При"), ChatEvent.Delta("вет")), events.dropLast(1))
+        assertEquals(listOf(ChatEvent.Accepted, ChatEvent.Thinking("Хм. "), ChatEvent.Delta("При"), ChatEvent.Delta("вет")), events.dropLast(1))
         val done = events.last() as ChatEvent.Done
         assertEquals("ans", done.message!!.id)
         assertEquals(9L, done.seq)

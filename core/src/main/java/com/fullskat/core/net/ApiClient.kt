@@ -273,6 +273,9 @@ class ApiClient(initial: ServerEndpoint?) {
         val req = post("/v1/chat", body, token).newBuilder().header("Accept", "text/event-stream").build()
         withCall(http, req) { resp ->
             if (resp.code != 200) throw error(resp.code, resp.body.string(), resp.header("Retry-After")?.toIntOrNull())
+            // A 200 means the question is saved (the server saves it before it answers): the model may still be
+            // silent for a long while (thinking, searching) before the first event.
+            emit(ChatEvent.Accepted)
             readEvents(resp.body.source()) { event, data ->
                 val ev = JsonModels.chatEvent(event, data) ?: return@readEvents true
                 emit(ev)

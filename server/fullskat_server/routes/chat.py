@@ -127,9 +127,31 @@ def _with_placeholders(content: str, count: int) -> str:
     return f"{content}\n{marks}" if content else marks
 
 
-async def _frames(events: AsyncIterator[Event]) -> AsyncIterator[str]:
-    async for name, data in events:
-        yield sse(name, data)
+async def _frames(events: AsyncIterator[Event], keepalive: float) -> AsyncIterator[str]:
+    """The answer's events as SSE. A comment goes out first, so the response reaches the app at once (proxies hold
+    back headers until body bytes flow; the app takes the response as "the question is saved"), and again after
+    every [keepalive] seconds without an event, so a model that thinks or searches for long does not look like a
+    dead connection to the app or to a proxy in between."""
+    yield ": accepted\n\n"
+    iterator = events.__aiter__()
+    pending: asyncio.Future[Event] | None = None
+    try:
+        while True:
+            if pending is None:
+                pending = asyncio.ensure_future(iterator.__anext__())
+            done, _ = await asyncio.wait({pending}, timeout=keepalive)
+            if not done:
+                yield ": keep-alive\n\n"
+                continue
+            future, pending = pending, None
+            try:
+                name, data = future.result()
+            except StopAsyncIteration:
+                return
+            yield sse(name, data)
+    finally:
+        if pending is not None:
+            pending.cancel()
 
 
 async def _iterate(events: Iterable[Event]) -> AsyncIterator[Event]:
@@ -174,7 +196,7 @@ async def chat(request: Request, auth: Auth = Depends(require_auth)) -> Streamin
     if begun.existing:  # the same request again: show the running answer, or how it ended
         running = state.answers.get(body.answer_id)
         source = running.listen() if running is not None else _iterate(replay(begun.answer))
-        return StreamingResponse(_frames(source), media_type="text/event-stream", headers=SSE_HEADERS)
+        return StreamingResponse(_frames(source, state.timing.ping_interval), media_type="text/event-stream", headers=SSE_HEADERS)
 
     history = await build_history(request, auth.user_id, body.dialog_id, body.answer_id)
     draws = settings.figures and figures is not False
@@ -194,7 +216,7 @@ async def chat(request: Request, auth: Auth = Depends(require_auth)) -> Streamin
     ))
     log.info("chat: user=%s device=%s model=%s history=%d dialog=%s",
              auth.user_id, auth.device_id, model, len(history), body.dialog_id)
-    return StreamingResponse(_frames(answer.listen()), media_type="text/event-stream", headers=SSE_HEADERS)
+    return StreamingResponse(_frames(answer.listen(), state.timing.ping_interval), media_type="text/event-stream", headers=SSE_HEADERS)
 
 
 async def legacy_chat(request: Request, auth: Auth, body: LegacyChatRequest) -> StreamingResponse:

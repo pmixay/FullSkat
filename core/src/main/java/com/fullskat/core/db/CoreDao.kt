@@ -77,6 +77,17 @@ interface CoreDao {
     @Query("DELETE FROM messages WHERE id = :id")
     suspend fun deleteMessage(id: String)
 
+    /**
+     * A question that did not reach the server, as far as this device knows: only while no server copy (seq > 0)
+     * has replaced the local one, so a sync that already brought it is never undone.
+     */
+    @Query("UPDATE messages SET status = 'error', error = :error WHERE id = :id AND seq = 0")
+    suspend fun markUnsent(id: String, error: String?)
+
+    /** Drops a local placeholder unless the server's copy (seq > 0) has replaced it. */
+    @Query("DELETE FROM messages WHERE id = :id AND seq = 0")
+    suspend fun deleteLocalOnly(id: String)
+
     @Transaction
     suspend fun deleteDialog(id: String) {
         deleteMessagesOf(id)

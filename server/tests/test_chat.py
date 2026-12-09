@@ -216,6 +216,24 @@ async def test_the_answer_continues_after_the_client_disconnects(app: FastAPI, c
     assert (answer["status"], answer["content"]) == ("done", "Hello world")
 
 
+async def test_a_silent_model_keeps_the_stream_alive(app: FastAPI, client: AsyncClient) -> None:
+    # The response opens with a comment (the question is saved), then comments while the model says nothing, so
+    # neither the app nor a proxy takes a long think for a dead connection.
+    app.state.timing.ping_interval = 0.05
+    gate = asyncio.Event()
+    app.state.llm = FakeLLM(deltas=["Hi"], gate=gate, gate_after=0)
+    token = await token_for(client)
+    async with AsyncStreamChat(app, token) as stream:
+        raw = ""
+        while raw.count(": keep-alive") < 2:
+            raw += (await asyncio.wait_for(stream._chunks.get(), 5)).decode()
+        assert raw.startswith(": accepted\n\n")
+        assert "event:" not in raw
+        gate.set()
+        events = await stream.until("done")
+    assert events[0] == ("delta", {"text": "Hi"})
+
+
 def AsyncStreamChat(app: FastAPI, token: str, **body: object) -> AsgiStream:
     return AsgiStream(app, "POST", "/v1/chat", headers=bearer(token), json_body=chat_body(**body))
 

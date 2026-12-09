@@ -184,6 +184,9 @@ data class ChatRequest(
 )
 
 sealed interface ChatEvent {
+    /** The server answered the request: it has saved the question before any of the answer streams. */
+    data object Accepted : ChatEvent
+
     data class Delta(val text: String) : ChatEvent
     data class Thinking(val text: String) : ChatEvent
 
