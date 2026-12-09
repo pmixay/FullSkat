@@ -124,5 +124,5 @@ export function problemLine() {
   if (state.failCode !== null) parts.push('send ' + state.failCode)
   if (state.diag !== null && state.diag !== 0) parts.push('diag ' + state.diag)
   if (state.open === false) parts.push('closed')
-  return parts.join(' · ')
+  return parts.join(', ')
 }

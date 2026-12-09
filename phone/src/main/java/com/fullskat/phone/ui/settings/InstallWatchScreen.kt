@@ -97,34 +97,15 @@ import com.fullskat.phone.watchinstall.watchDisplayName
 import com.fullskat.phone.watchinstall.watchModelName
 import com.fullskat.phone.watchinstall.wearOsVersion
 
-/** The watch's platform: the full Wear OS app, or FullSkat Lite for Xiaomi HyperOS (Vela) watches. */
-enum class WatchPlatform { WEAR, XIAOMI }
-
 @Composable
-fun InstallWatchScreen(vm: InstallWatchViewModel, xiaomi: XiaomiSetupViewModel, onBack: () -> Unit, onLinkWatch: () -> Unit) {
+fun InstallWatchScreen(vm: InstallWatchViewModel, onBack: () -> Unit, onLinkWatch: () -> Unit) {
     val context = LocalContext.current
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission(), vm::onPermissionResult)
-    var platform by rememberSaveable { mutableStateOf(if (xiaomi.state.saved != null) WatchPlatform.XIAOMI else WatchPlatform.WEAR) }
-    val association = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
-        if (r.resultCode == android.app.Activity.RESULT_OK) xiaomi.associated()
-    }
-    val xiaomiPermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { xiaomi.refresh() }
     LifecycleResumeEffect(vm) {
         vm.recheckPermission()
-        xiaomi.refresh()
         onPauseOrDispose {}
     }
-    // Once the watch link is up, ask the system once to treat the watch as a companion device (background start).
-    val connected = xiaomi.state.bridge.phase == com.fullskat.phone.xiaomi.XiaomiBridge.Phase.CONNECTED
-    androidx.compose.runtime.LaunchedEffect(connected) {
-        if (connected) xiaomi.associate { sender -> runCatching { association.launch(androidx.activity.result.IntentSenderRequest.Builder(sender).build()) } }
-    }
     InstallWatchContent(
-        platform = platform,
-        onPlatform = { platform = it },
-        xiaomi = {
-            XiaomiSetupContent(xiaomi.state, xiaomi, onAllowPermissions = { xiaomiPermissions.launch(xiaomi.state.missingPermissions.toTypedArray()) })
-        },
         state = vm.state,
         actions = vm,
         onAllowNetwork = {
@@ -152,9 +133,6 @@ internal enum class StepState { ACTIVE, DONE, WAITING }
 fun InstallWatchContent(
     state: InstallerState,
     actions: InstallerActions,
-    platform: WatchPlatform = WatchPlatform.WEAR,
-    onPlatform: (WatchPlatform) -> Unit = {},
-    xiaomi: @Composable ColumnScope.() -> Unit = {},
     onAllowNetwork: () -> Unit,
     onBack: () -> Unit,
     onLinkWatch: () -> Unit,
@@ -177,12 +155,6 @@ fun InstallWatchContent(
                 DoneView(install, onDone = onBack, onLinkWatch = onLinkWatch)
                 return@Column
             }
-            PlatformPicker(platform, onPlatform)
-            if (platform == WatchPlatform.XIAOMI) {
-                xiaomi()
-                Spacer(Modifier.height(12.dp))
-                return@Column
-            }
             if (state.needsPermission) PermissionCard(state.permissionDenied, onAllowNetwork)
             when (state.bundled) {
                 BundledApk.NotBundled -> Note(stringResource(R.string.iw_not_bundled))
@@ -200,28 +172,6 @@ fun InstallWatchContent(
             InstallStep(state, actions)
             Spacer(Modifier.height(12.dp))
         }
-    }
-}
-
-/** Which kind of watch: two chips and a line about what each one installs. */
-@Composable
-private fun PlatformPicker(platform: WatchPlatform, onPlatform: (WatchPlatform) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            WatchPlatform.entries.forEach { p ->
-                FilterChip(
-                    selected = p == platform,
-                    onClick = { onPlatform(p) },
-                    label = { Text(stringResource(if (p == WatchPlatform.WEAR) R.string.iw_platform_wear else R.string.iw_platform_xiaomi)) },
-                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Ember.userBubble, selectedLabelColor = Ember.onUserBubble),
-                )
-            }
-        }
-        Text(
-            stringResource(if (platform == WatchPlatform.WEAR) R.string.iw_platform_hint_wear else R.string.iw_platform_hint_xiaomi),
-            style = MaterialTheme.typography.bodySmall,
-            color = Ember.label,
-        )
     }
 }
 
@@ -756,7 +706,7 @@ private fun SavedWatchRow(watch: PairedWatch, selected: Boolean, enabled: Boolea
             )
             val address = if (watch.port > 0) hostPort(watch.host, watch.port) else watch.host
             Text(
-                listOfNotNull(watch.serial?.takeIf { it != watch.name }, address).joinToString(" · "),
+                listOfNotNull(watch.serial?.takeIf { it != watch.name }, address).joinToString(", "),
                 style = MaterialTheme.typography.bodySmall,
                 color = Ember.label,
                 maxLines = 1,
@@ -780,7 +730,7 @@ private fun WatchCard(info: WatchInfo, minSdk: Int) {
             Icon(painterResource(R.drawable.ic_watch), contentDescription = null, tint = Ember.accent, modifier = Modifier.size(24.dp))
         }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(watchDisplayName(info).ifBlank { "—" }, style = MaterialTheme.typography.titleMedium)
+            Text(watchDisplayName(info).ifBlank { stringResource(R.string.link_your_watch) }, style = MaterialTheme.typography.titleMedium)
             if (info.deviceName.isNotBlank()) {
                 Text(watchModelName(info), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

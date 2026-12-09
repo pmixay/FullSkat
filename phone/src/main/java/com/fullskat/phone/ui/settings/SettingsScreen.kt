@@ -141,7 +141,17 @@ fun SettingsScreen(
                 ListItem(
                     leadingContent = { RowIcon(painterResource(R.drawable.ic_link_device)) },
                     headlineContent = { Text(stringResource(R.string.link_device)) },
-                    supportingContent = { Text(stringResource(R.string.link_device_desc)) },
+                    supportingContent = {
+                        val xiaomi by vm.xiaomiStatus.collectAsStateWithLifecycle()
+                        val name = vm.xiaomiWatch
+                        Text(
+                            when {
+                                name == null -> stringResource(R.string.link_device_desc)
+                                xiaomi.working && vm.xiaomiLinked -> stringResource(R.string.link_device_xiaomi_working, name)
+                                else -> stringResource(R.string.link_device_xiaomi_not_ready, name)
+                            },
+                        )
+                    },
                     trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Ember.label) },
                     colors = listColors(),
                     modifier = Modifier.clickable(onClick = onLinkDevice),

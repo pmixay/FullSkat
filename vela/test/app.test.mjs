@@ -32,7 +32,7 @@ test('the link hint names the phone screens as the phone app labels them', () =>
   const phone = (dir) => {
     const xml = fs.readFileSync(path.join(root, '..', '..', 'phone', 'src', 'main', 'res', dir, 'strings.xml'), 'utf8')
     const get = (name) => xml.match(new RegExp(`<string name="${name}">([^<]*)</string>`))[1]
-    return ['settings', 'iw_title', 'iw_platform_xiaomi', 'xm_link'].map(get)
+    return ['settings', 'link_device', 'link_xiaomi'].map(get)
   }
   for (const [file, dir] of [['en', 'values'], ['defaults', 'values'], ['ru', 'values-ru']]) {
     const hint = json(`i18n/${file}.json`).link.hint

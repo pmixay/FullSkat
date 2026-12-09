@@ -158,7 +158,7 @@ private fun DeviceRow(d: Device, onUnlink: () -> Unit) {
                 }
             }
         },
-        supportingContent = { Text(listOfNotNull(kind, seen).joinToString(" · ")) },
+        supportingContent = { Text(listOfNotNull(kind, seen).joinToString(", ")) },
         trailingContent = if (d.current) null else {
             { TextButton(onClick = onUnlink) { Text(stringResource(R.string.unlink), color = MaterialTheme.colorScheme.error) } }
         },

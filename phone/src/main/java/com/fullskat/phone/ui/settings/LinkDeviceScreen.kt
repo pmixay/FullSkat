@@ -1,5 +1,15 @@
 package com.fullskat.phone.ui.settings
 
+import android.app.Activity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.material3.HorizontalDivider
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.fullskat.phone.xiaomi.XiaomiBridge
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,7 +36,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,8 +43,8 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,10 +61,24 @@ import com.fullskat.core.net.Device
 import com.fullskat.core.net.DeviceKind
 import com.fullskat.core.ui.theme.Ember
 import com.fullskat.phone.R
-import kotlinx.coroutines.delay
 
 @Composable
-fun LinkDeviceScreen(vm: LinkViewModel, onBack: () -> Unit, onInstallWatch: () -> Unit) {
+fun LinkDeviceScreen(vm: LinkViewModel, xiaomi: XiaomiSetupViewModel, onBack: () -> Unit, onInstallWatch: () -> Unit) {
+    val xiaomiPermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { xiaomi.refresh() }
+    val association = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
+        if (r.resultCode == Activity.RESULT_OK) xiaomi.associated()
+    }
+    // The Xiaomi setup steps: open while a watch is not set up yet and the user asked for them.
+    var setupOpen by rememberSaveable { mutableStateOf(false) }
+    LifecycleResumeEffect(xiaomi) {
+        xiaomi.refresh()
+        onPauseOrDispose {}
+    }
+    // Once the Xiaomi watch is connected, ask the system once to treat it as a companion device (background start).
+    val connected = xiaomi.state.bridge.phase == XiaomiBridge.Phase.CONNECTED
+    LaunchedEffect(connected) {
+        if (connected) xiaomi.associate { sender -> runCatching { association.launch(IntentSenderRequest.Builder(sender).build()) } }
+    }
     LinkDeviceContent(
         state = vm.state,
         code = vm.code,
@@ -66,13 +89,18 @@ fun LinkDeviceScreen(vm: LinkViewModel, onBack: () -> Unit, onInstallWatch: () -
         onAgain = vm::link,
         onBack = onBack,
         onInstallWatch = onInstallWatch,
+        xiaomi = { XiaomiSection(xiaomi.state, xiaomi, setupOpen, onToggleSetup = { setupOpen = !setupOpen }) },
+        xiaomiSetup = {
+            if (setupOpen) XiaomiSetupContent(xiaomi.state, xiaomi, onAllowPermissions = { xiaomiPermissions.launch(xiaomi.state.missingPermissions.toTypedArray()) })
+        },
     )
 }
 
 /**
- * Linking a device to this account. Any device with the app (another phone, a tablet) signs in with a linking code
- * shown here; the Wear OS watch nearby is found without a code over the data layer (Bluetooth, or Wi-Fi and the
- * cloud): the phone gets a token for it from the server and sends it. Afterwards each device works on its own.
+ * Linking a device to this account, all on one page. A watch nearby: a Wear OS watch is found without a code over the
+ * data layer (Bluetooth, or Wi-Fi and the cloud), and a Xiaomi or Redmi watch is set up and served here over Bluetooth
+ * ([xiaomi]). Any other device with the app (a phone, a tablet, a watch the phone cannot reach) signs in with the
+ * linking code.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -86,6 +114,9 @@ fun LinkDeviceContent(
     onAgain: () -> Unit,
     onBack: () -> Unit,
     onInstallWatch: () -> Unit,
+    xiaomi: @Composable ColumnScope.() -> Unit = {},
+    xiaomiSetup: @Composable ColumnScope.() -> Unit = {},
+    scrollState: ScrollState = rememberScrollState(),
 ) {
     Scaffold(
         topBar = {
@@ -96,18 +127,18 @@ fun LinkDeviceContent(
         },
     ) { padding ->
         Column(
-            Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp),
+            Modifier.padding(padding).fillMaxSize().imePadding().verticalScroll(scrollState).padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             when {
                 joined != null -> Done(joined.name.ifBlank { stringResource(R.string.device_unnamed) }, joined.kind, stringResource(R.string.link_joined_body), onBack)
                 state is LinkState.Linked -> Done(state.name.ifBlank { stringResource(R.string.link_your_watch) }, DeviceKind.WATCH, stringResource(R.string.link_done_body), onBack)
                 else -> {
+                    WatchCard(state, onAgain, onInstallWatch, xiaomi)
+                    xiaomiSetup()
                     CodeCard(code, serverUrl, serverPin, onNewCode)
-                    Spacer(Modifier.height(16.dp))
-                    WatchCard(state, onAgain, onInstallWatch)
-                    Spacer(Modifier.height(24.dp))
-                    Text(stringResource(R.string.link_how), style = MaterialTheme.typography.bodySmall, color = Ember.label, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(8.dp))
                 }
             }
         }
@@ -115,7 +146,7 @@ fun LinkDeviceContent(
 }
 
 @Composable
-private fun Card(content: @Composable () -> Unit) {
+private fun Card(content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier.fillMaxWidth().background(Ember.surface, RoundedCornerShape(20.dp)).padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -130,38 +161,22 @@ private fun CardTitle(icon: Int, text: String) {
     }
 }
 
-/** The code in large digits, how long it stays valid, and what to do with it on the new device. */
+/** The code in large digits and the server address to enter with it. The code stays the same until it is used. */
 @Composable
 private fun CodeCard(code: CodeState, serverUrl: String, serverPin: String?, onNewCode: () -> Unit) {
     Card {
         CardTitle(R.drawable.ic_phone, stringResource(R.string.link_code_title))
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(16.dp))
         when (code) {
             CodeState.Loading -> Box(Modifier.height(56.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Ember.accent) }
-            is CodeState.Shown -> {
-                Text(
-                    code.code.chunked(4).joinToString(" "),
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 40.sp,
-                    letterSpacing = 4.sp,
-                    color = Ember.accent,
-                )
-                Spacer(Modifier.height(6.dp))
-                var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-                LaunchedEffect(code) {
-                    while (true) {
-                        now = System.currentTimeMillis()
-                        delay(1_000)
-                    }
-                }
-                val left = ((code.expiresAt - now) / 1000).coerceAtLeast(0)
-                Text(
-                    stringResource(R.string.link_code_valid, "%d:%02d".format(left / 60, left % 60)),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Ember.label,
-                )
-            }
+            is CodeState.Shown -> Text(
+                code.code.chunked(4).joinToString(" "),
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 40.sp,
+                letterSpacing = 4.sp,
+                color = Ember.accent,
+            )
             CodeState.Expired -> Text(stringResource(R.string.link_code_expired), style = MaterialTheme.typography.bodyLarge, color = Ember.label)
             is CodeState.Failed -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
@@ -172,16 +187,16 @@ private fun CodeCard(code: CodeState, serverUrl: String, serverPin: String?, onN
                 )
             }
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(10.dp))
         Text(
-            stringResource(R.string.link_code_steps, serverUrl.removePrefix("https://")),
+            stringResource(R.string.link_code_server, serverUrl.removePrefix("https://")),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
         if (serverPin != null) {
             // A self-signed server: the new device asks to trust its certificate; these are the digits to compare.
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
             Text(stringResource(R.string.link_code_certificate), style = MaterialTheme.typography.labelMedium, color = Ember.label)
             Text(
                 ServerProbe.shortFingerprint(serverPin),
@@ -192,7 +207,7 @@ private fun CodeCard(code: CodeState, serverUrl: String, serverPin: String?, onN
             )
         }
         if (code !is CodeState.Loading) {
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(4.dp))
             TextButton(onClick = onNewCode) {
                 Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.padding(end = 8.dp).size(18.dp))
                 Text(stringResource(R.string.link_code_new))
@@ -201,49 +216,45 @@ private fun CodeCard(code: CodeState, serverUrl: String, serverPin: String?, onN
     }
 }
 
-/** The Wear OS watch, found without a code: what the search is doing. */
+/** The watch nearby: a Wear OS watch (found by itself, one line on what the search does) and a Xiaomi or Redmi watch. */
 @Composable
-private fun WatchCard(state: LinkState, onAgain: () -> Unit, onInstallWatch: () -> Unit) {
+private fun WatchCard(state: LinkState, onAgain: () -> Unit, onInstallWatch: () -> Unit, xiaomi: @Composable ColumnScope.() -> Unit) {
     Card {
         CardTitle(R.drawable.ic_watch, stringResource(R.string.link_watch_section))
-        Spacer(Modifier.height(16.dp))
-        val (title, body) = when (state) {
-            is LinkState.Searching -> stringResource(R.string.link_searching) to
-                stringResource(if (state.noAnswer) R.string.link_no_answer else R.string.link_searching_body)
-            is LinkState.Waiting -> stringResource(R.string.link_waiting, state.watchName.ifBlank { stringResource(R.string.link_your_watch) }) to
-                stringResource(R.string.link_waiting_body)
-            is LinkState.NoWatch -> stringResource(R.string.link_no_watch) to stringResource(
-                if (state.reason == WatchLink.Reach.NO_WEAR_API) R.string.link_no_wear_api else R.string.link_no_watch_body,
-            )
-            is LinkState.Linked -> stringResource(R.string.link_done_title) to stringResource(R.string.link_done_body)
-            is LinkState.Failed -> stringResource(R.string.link_failed_title) to when (state.code) {
+        Spacer(Modifier.height(14.dp))
+        Text(stringResource(R.string.link_wear), style = MaterialTheme.typography.labelLarge, color = Ember.label, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(6.dp))
+        val line = when (state) {
+            is LinkState.Searching -> stringResource(if (state.noAnswer) R.string.link_no_answer else R.string.link_searching)
+            is LinkState.Waiting -> stringResource(R.string.link_waiting, state.watchName.ifBlank { stringResource(R.string.link_your_watch) })
+            is LinkState.NoWatch -> stringResource(if (state.reason == WatchLink.Reach.NO_WEAR_API) R.string.link_no_wear_api else R.string.link_no_watch)
+            is LinkState.Linked -> stringResource(R.string.link_done_title)
+            is LinkState.Failed -> when (state.code) {
                 WatchLink.Errors.SIGNED_OUT -> stringResource(R.string.err_signed_out)
                 WatchLink.Errors.OFFLINE -> stringResource(R.string.link_failed_offline)
                 else -> stringResource(R.string.link_failed, state.message)
             }
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
                 when (state) {
-                    is LinkState.Failed -> Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                    is LinkState.Failed -> Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
                     is LinkState.Linked -> Icon(Icons.Default.Check, contentDescription = null, tint = Ember.accent)
-                    else -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = if (state is LinkState.NoWatch) Ember.label else Ember.accent)
+                    is LinkState.NoWatch -> Box(Modifier.size(8.dp).background(Ember.label, CircleShape))
+                    else -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Ember.accent)
                 }
             }
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+            Text(line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
         }
-        Spacer(Modifier.height(8.dp))
-        Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth())
         when {
-            state is LinkState.Failed -> {
-                Spacer(Modifier.height(16.dp))
-                Button(onClick = onAgain, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text(stringResource(R.string.link_try_again)) }
-            }
-            state is LinkState.NoWatch || (state is LinkState.Searching && state.noAnswer) -> {
-                Spacer(Modifier.height(16.dp))
-                OutlinedButton(onClick = onInstallWatch, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text(stringResource(R.string.iw_title)) }
-            }
+            state is LinkState.Failed -> TextButton(onClick = onAgain, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.link_try_again)) }
+            state is LinkState.NoWatch || (state is LinkState.Searching && state.noAnswer) ->
+                TextButton(onClick = onInstallWatch, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.iw_title)) }
         }
+        Spacer(Modifier.height(10.dp))
+        HorizontalDivider(color = Ember.outline)
+        Spacer(Modifier.height(14.dp))
+        xiaomi()
     }
 }
 

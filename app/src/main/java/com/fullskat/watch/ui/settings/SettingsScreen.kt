@@ -236,7 +236,7 @@ private fun ProviderHeader(group: ProviderGroup, expanded: Boolean, selectedMode
     val hint = listOfNotNull(
         selectedModel?.takeIf { !expanded }?.let(::modelDisplayName),
         group.usageLabel.ifBlank { null },
-    ).joinToString(" · ")
+    ).joinToString(", ")
     FilledTonalButton(
         onClick = onToggle,
         modifier = itemModifier,

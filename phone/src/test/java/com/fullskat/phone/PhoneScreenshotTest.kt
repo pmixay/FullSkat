@@ -85,7 +85,7 @@ import com.fullskat.phone.ui.settings.DevicesState
 import com.fullskat.phone.ui.settings.InstallStage
 import com.fullskat.phone.ui.settings.InstallStatus
 import com.fullskat.phone.ui.settings.InstallWatchContent
-import com.fullskat.phone.ui.settings.WatchPlatform
+import com.fullskat.phone.ui.settings.XiaomiSection
 import com.fullskat.phone.ui.settings.XiaomiActions
 import com.fullskat.phone.ui.settings.XiaomiSetupContent
 import com.fullskat.phone.ui.settings.XiaomiSetupState
@@ -720,15 +720,27 @@ val area = PI * r * r // 28.27
     private val redmi = XiaomiWatchChoice("D4:3B:04:A1:7C:2E", "Redmi Watch 6 7C2E")
     private val redmiSaved = XiaomiStore.Watch(redmi.address, redmi.name, ByteArray(16))
 
-    private fun xiaomi(name: String, state: XiaomiSetupState, toEnd: Boolean = false) = shot(name) {
-        val scroll = if (toEnd) remember { ScrollState(Int.MAX_VALUE) } else rememberScrollState()
-        InstallWatchContent(
-            InstallerState(bundled = bundled), object : InstallerActions {},
-            platform = WatchPlatform.XIAOMI,
-            xiaomi = { XiaomiSetupContent(state, xiaomiActions, onAllowPermissions = {}) },
-            onAllowNetwork = {}, onBack = {}, onLinkWatch = {}, scrollState = scroll,
+    /** The Xiaomi part of Link a device: its status in the watch card and, with [setup], the setup steps below it. */
+    private fun xiaomi(name: String, state: XiaomiSetupState, toEnd: Boolean = false, setup: Boolean = true) = shot(name) {
+        LinkDeviceContent(
+            LinkState.NoWatch(), CodeState.Shown("48207316", Long.MAX_VALUE), null, "chat.example.org",
+            onNewCode = {}, onAgain = {}, onBack = {}, onInstallWatch = {},
+            xiaomi = { XiaomiSection(state, xiaomiActions, setupOpen = setup, onToggleSetup = {}) },
+            xiaomiSetup = { if (setup) XiaomiSetupContent(state, xiaomiActions, onAllowPermissions = {}) },
+            scrollState = if (toEnd) remember { ScrollState(Int.MAX_VALUE) } else rememberScrollState(),
         )
     }
+
+    @Test fun xiaomi_working() = xiaomi(
+        "53b_xiaomi_working",
+        XiaomiSetupState(
+            saved = redmiSaved, linked = true,
+            bridge = XiaomiBridge.Status(XiaomiBridge.Phase.CONNECTED, appInstalled = true, battery = 82, appHeardAt = 1_765_270_000_000L),
+        ),
+        setup = false,
+    )
+
+    @Test fun xiaomi_not_set_up() = xiaomi("53c_xiaomi_not_set_up", XiaomiSetupState(), setup = false)
 
     @Test fun xiaomi_key() = xiaomi(
         "50_xiaomi_key",

@@ -20,7 +20,7 @@ phone's account. Only short plain texts travel to the watch.
 | Sideloading needs Mi Fitness's debug menu or a third-party client | The phone app installs the rpk itself over Bluetooth. |
 | Only one phone app can hold the watch's link at a time | Mi Fitness must be force-stopped while FullSkat serves the watch. |
 
-## Installing (phone: Settings → Install the watch app → Xiaomi HyperOS)
+## Installing (phone: Settings → Link a device → Xiaomi or Redmi watch → Set up)
 
 1. **Watch and key.** Pair the watch with Mi Fitness as usual: that creates the Bluetooth bond and the watch's call
    audio (hands-free) profile. Get the watch's 16-byte **auth key** (32 hex characters, made at pairing; see
@@ -199,7 +199,7 @@ watch (`FakeWatchTest`).
   message from the watch (`watch 20/9: hello`) and to it (`to watch: state linked=true`), and any other quick-app
   command in full (`quick app 20/x: {…}`), which is how a firmware that differs shows up.
 * **On the watch**, when a send fails or the link reports a problem, the main page says "The phone doesn't hear this
-  watch" with the codes (`send 1006 · diag 1001 · closed`): the `fail` code of `interconnect.send`, the result of
+  watch" with the codes (`send 1006, diag 1001, closed`): the `fail` code of `interconnect.send`, the result of
   `interconnect.diagnosis` (run when nothing has been sent yet) and whether the link is open.
 
 ## Messages between FullSkat Lite and the phone (`vela/src/common/link.js` ↔ `LiteSession`)

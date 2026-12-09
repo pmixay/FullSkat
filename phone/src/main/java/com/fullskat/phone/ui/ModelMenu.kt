@@ -191,7 +191,7 @@ private fun UsageWindowRow(window: UsageWindow, nowSec: Long) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = MaterialTheme.typography.labelMedium, color = Ember.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Text(
-                share?.let { "${(it * 100).roundToInt()}%" } ?: "—",
+                share?.let { "${(it * 100).roundToInt()}%" } ?: "?",
                 style = MaterialTheme.typography.labelMedium,
                 color = if (share != null && share < 0.15f) Ember.error else MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.padding(start = 8.dp),

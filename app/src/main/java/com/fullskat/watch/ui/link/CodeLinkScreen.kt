@@ -191,7 +191,7 @@ private fun TrustStep(state: CodeLinkState.Trust, onTrust: () -> Unit, onBack: (
 @Composable
 private fun CodeStep(state: CodeLinkState.Code, onDigit: (Char) -> Unit, onDelete: () -> Unit, onJoin: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        val shown = state.digits.padEnd(CodeLinkViewModel.DIGITS, '·').chunked(4).joinToString(" ")
+        val shown = state.digits.padEnd(CodeLinkViewModel.DIGITS, '_').chunked(4).joinToString(" ")
         Text(shown, color = Tokens.accent, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, letterSpacing = 1.sp)
         Text(
             when (val e = state.error) {

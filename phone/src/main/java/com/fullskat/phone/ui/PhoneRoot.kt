@@ -146,7 +146,6 @@ fun PhoneRoot(app: PhoneContainer) {
                 composable(Routes.INSTALL_WATCH) {
                     InstallWatchScreen(
                         viewModel { InstallWatchViewModel(app) },
-                        viewModel { XiaomiSetupViewModel(app) },
                         onBack = { nav.popBackStack() },
                         // Installed: link it next, in place of the installer.
                         onLinkWatch = { nav.navigate(Routes.LINK) { popUpTo(Routes.INSTALL_WATCH) { inclusive = true } } },
@@ -155,6 +154,7 @@ fun PhoneRoot(app: PhoneContainer) {
                 composable(Routes.LINK) {
                     LinkDeviceScreen(
                         viewModel { LinkViewModel(app) },
+                        viewModel { XiaomiSetupViewModel(app) },
                         onBack = { nav.popBackStack() },
                         onInstallWatch = { nav.navigate(Routes.INSTALL_WATCH) { popUpTo(Routes.LINK) { inclusive = true } } },
                     )
