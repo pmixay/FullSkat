@@ -58,15 +58,6 @@ class ProtoMessage private constructor(private val fields: Map<Int, List<Any>>) 
     fun messages(field: Int): List<ProtoMessage> =
         fields[field].orEmpty().mapNotNull { (it as? ByteArray)?.let { b -> runCatching { parse(b) }.getOrNull() } }
 
-    /**
-     * Every length-delimited value in this message and, depth first, in the messages nested in it (at most [depth]
-     * levels): where an undocumented command may carry its payload.
-     */
-    fun allBytes(depth: Int = 6): List<ByteArray> = fields.values.flatten().filterIsInstance<ByteArray>().flatMap { b ->
-        val nested = if (depth > 0) runCatching { parse(b) }.getOrNull()?.allBytes(depth - 1).orEmpty() else emptyList()
-        listOf(b) + nested
-    }
-
     override fun toString(): String = fields.entries.joinToString(", ", "{", "}") { (k, v) ->
         "$k=" + v.joinToString("|") { if (it is ByteArray) it.hex() else it.toString() }
     }

@@ -7,7 +7,8 @@
     "noApp": "Install FullSkat on the phone, then link this watch there.",
     "signedOut": "Sign up in FullSkat on the phone, then link again there.",
     "offline": "The phone can't reach the server.",
-    "done": "Linked"
+    "done": "Linked",
+    "oneWay": "The phone doesn't hear this watch: taps won't work yet"
   },
   "list": {
     "new": "New dialog",

@@ -13,61 +13,74 @@ class QuickAppChannel(private val link: XiaomiLink, val appId: String, private v
     @Volatile private var sha: ByteArray? = null
     @Volatile private var open = false
 
-    /** The quick app's channel is up: the app runs on the watch (it said so with 20/6, or answered our 20/4). */
+    /** FullSkat Lite runs on the watch: it asked for the phone app's status, or sent a message. */
     val isOpen: Boolean get() = open
 
-    /** What the quick app sends, decoded to its JSON message. */
+    /**
+     * What the quick app sends, decoded to its JSON message, plus [STARTED] when it opens on the watch. That
+     * REQUEST_PHONE_APP_STATUS is answered here at once with CONNECTED: until then the quick app's `interconnect`
+     * refuses every send on the watch ("status is not connected"), so nothing of it would ever reach the phone.
+     */
     val messages: Flow<JSONObject> = link.commands.mapNotNull { c ->
         onCommand(c)
+        val asked = XiaomiCommands.appStatusRequest(c, appId)
+        if (asked != null) {
+            val fingerprint = asked.takeIf { it.isNotEmpty() } ?: sha ?: ByteArray(0)
+            if (asked.isNotEmpty()) sha = asked
+            link.send(XiaomiCommands.phoneAppStatus(appId, fingerprint, XiaomiCommands.APP_CONNECTED))
+            open = true
+            log("watch ${c.type}/${c.subtype}: FullSkat Lite started, answered connected")
+            return@mapNotNull JSONObject().put("t", STARTED)
+        }
         val message = XiaomiCommands.appPayload(c, appId)?.let(::decode)
-            ?: if (XiaomiCommands.appStarted(c, appId)) JSONObject().put("t", STARTED) else null
+        if (message != null) open = true // it runs: it just said something
         when {
             message != null -> log("watch ${c.type}/${c.subtype}: ${message.optString("t")}")
-            // Anything else the watch says about quick apps goes to Details: the format the firmware uses for app
-            // messages is not documented, and this is how a different one shows up.
-            c.type == Command.RPK && c.subtype !in setOf(0, 1, 2, 3) -> log("quick app ${c.type}/${c.subtype}: ${c.body.toString().take(300)}")
+            // Anything else the watch says about quick apps goes to Details: how a firmware that differs shows up.
+            c.type == Command.RPK && c.subtype !in QUIET -> log("quick app ${c.type}/${c.subtype}: ${c.body.toString().take(300)}")
         }
         message
     }
 
     private fun onCommand(c: Command) {
-        if (c.type != Command.RPK) return
-        when (c.subtype) {
-            6 -> open = true
-            2 -> { sha = null; open = false } // (re)installed: a new package hash
-            7 -> open = false
+        if (c.type == Command.RPK && c.subtype == XiaomiCommands.REPORT_INSTALL_RESULT) {
+            sha = null // (re)installed: a new fingerprint, and the app is not running
+            open = false
         }
     }
 
     suspend fun installed(): List<XiaomiCommands.InstalledApp> =
-        XiaomiCommands.installedApps(link.request(XiaomiCommands.rpkList(), Command.RPK, 0, 10_000))
+        XiaomiCommands.installedApps(link.request(XiaomiCommands.rpkList(), Command.RPK, XiaomiCommands.GET_INSTALLED_LIST, 10_000))
 
     /** The installed FullSkat Lite, or null. */
     suspend fun find(): XiaomiCommands.InstalledApp? = installed().firstOrNull { it.id == appId }?.also { sha = it.sha }
 
-    /** Sends one message; false when the quick app is not installed. */
+    /**
+     * Tells the watch the phone side is there (SYNC_PHONE_APP_STATUS CONNECTED), as Mi Fitness does when it connects:
+     * a FullSkat Lite that was already open (the phone reconnected) can send again. False when it is not installed.
+     */
+    suspend fun announce(): Boolean {
+        val s = sha ?: find()?.sha ?: return false
+        link.send(XiaomiCommands.phoneAppStatus(appId, s, XiaomiCommands.APP_CONNECTED))
+        return true
+    }
+
+    /**
+     * Sends one message; false when the quick app is not installed. It never launches the app (LAUNCH_APP would bring it
+     * up on the watch's screen): a closed app is told everything again when it starts.
+     */
     suspend fun send(message: JSONObject): Boolean {
         val s = sha ?: find()?.sha ?: return false
-        if (!open) {
-            val launched = link.expect(Command.RPK, 6)
-            link.send(XiaomiCommands.rpkOpen(appId, s))
-            open = withTimeoutOrNull(5_000) { launched.await() } != null
-            if (open) log("app channel open")
-            if (!open) {
-                launched.cancel()
-                log("no launch answer; sending anyway")
-                open = true
-            }
-        }
         link.send(XiaomiCommands.rpkMessage(appId, s, message.toString().toByteArray(Charsets.UTF_8)))
         val t = message.optString("t")
         if (t != "level" && t != "delta" && t != "heard") log("to watch: $t" + if (t == "state") " linked=${message.opt("linked")}" else "")
         return true
     }
 
+    /** The phone side goes away (SYNC_PHONE_APP_STATUS DISCONNECTED): the watch app's sends fail at once again. */
     suspend fun end() {
         val s = sha ?: return
-        if (open) link.send(XiaomiCommands.rpkSessionEnd(appId, s))
+        if (open) runCatching { link.send(XiaomiCommands.phoneAppStatus(appId, s, XiaomiCommands.APP_DISCONNECTED)) }
         open = false
     }
 
@@ -103,11 +116,16 @@ class QuickAppChannel(private val link: XiaomiLink, val appId: String, private v
 
     companion object {
         /**
-         * Not a message of the app's own: the watch's 20/6 for FullSkat Lite, which it sends whenever the app starts
-         * (and in answer to 20/4). The app's own messages (`hello`) do not reach the phone on every firmware, so the
-         * phone answers this one as it answers `hello`.
+         * Not a message of the app's own: FullSkat Lite opened on the watch (its REQUEST_PHONE_APP_STATUS). The phone
+         * answers it as it answers `hello`, without waiting for the app to ask.
          */
         const val STARTED = "started"
+
+        /** Replies to what the phone asked (the app list, install answers) and the phone's own commands. */
+        private val QUIET = setOf(
+            XiaomiCommands.GET_INSTALLED_LIST, XiaomiCommands.PREPARE_INSTALL_APP, XiaomiCommands.REPORT_INSTALL_RESULT,
+            XiaomiCommands.REMOVE_APP,
+        )
 
         /** The watch sends `{m: "<json>"}` (system.interconnect's data object); plain JSON is accepted too. */
         fun decode(payload: ByteArray): JSONObject? {

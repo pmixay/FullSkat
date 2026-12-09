@@ -66,26 +66,51 @@ object XiaomiCommands {
     }
 
     // --- Quick apps (type 20) ---
+    // Names and numbers as the watch firmware has them (`wear_thirdparty_app.proto`, read from the debug symbols of
+    // Xiaomi's Vela watch image; docs/XIAOMI.md): the subtype is a ThirdpartyAppID, field 22 a ThirdpartyApp.
 
-    fun rpkList(): ByteArray = command(Command.RPK, 0)
+    const val GET_INSTALLED_LIST = 0
+    const val PREPARE_INSTALL_APP = 1
+    const val REPORT_INSTALL_RESULT = 2
+    const val REMOVE_APP = 3
+    const val LAUNCH_APP = 4
+    /** Watch -> phone, whenever a quick app opens `system.interconnect`: is your app there? (`basic_info`) */
+    const val REQUEST_PHONE_APP_STATUS = 6
+    /** Phone -> watch: the answer (`app_status`). Until CONNECTED, the quick app's every send fails on the watch. */
+    const val SYNC_PHONE_APP_STATUS = 7
+    /** Phone -> quick app message (`message_content`). */
+    const val SEND_PHONE_MESSAGE = 8
+    /** Quick app -> phone message (`message_content`). */
+    const val SEND_WEAR_MESSAGE = 9
+
+    /** PhoneAppStatus.Status. */
+    const val APP_CONNECTED = 1
+    const val APP_DISCONNECTED = 2
+    const val APP_UNINSTALLED = 3
+
+    fun rpkList(): ByteArray = command(Command.RPK, GET_INSTALLED_LIST)
 
     fun rpkInstall(id: String, versionCode: Int, size: Int): ByteArray =
-        command(Command.RPK, 1) { message(22) { message(2) { string(1, id); varint(2, versionCode); varint(3, size) } } }
+        command(Command.RPK, PREPARE_INSTALL_APP) { message(22) { message(2) { string(1, id); varint(2, versionCode); varint(3, size) } } }
 
-    private fun ProtoWriter.app(id: String, sha: ByteArray) = message(1) { string(1, id); bytes(2, sha) }
+    /** BasicInfo {package_name = 1, fingerprint = 2}. */
+    private fun ProtoWriter.basicInfo(field: Int, id: String, fingerprint: ByteArray) =
+        message(field) { string(1, id); bytes(2, fingerprint) }
 
-    fun rpkDelete(id: String, sha: ByteArray): ByteArray =
-        command(Command.RPK, 3) { message(22) { message(5) { string(1, id); bytes(2, sha) } } }
+    fun rpkDelete(id: String, fingerprint: ByteArray): ByteArray =
+        command(Command.RPK, REMOVE_APP) { message(22) { basicInfo(5, id, fingerprint) } }
 
-    /** Opens the phone <-> quick app channel ("launch"); the watch answers 20/6. */
-    fun rpkOpen(id: String, sha: ByteArray, wearPackage: String = id): ByteArray =
-        command(Command.RPK, 4) { message(22) { message(6) { app(id, sha); string(2, wearPackage) } } }
+    /** Starts the quick app on the watch (LaunchInfo {basic_info, uri}): it comes up on the screen. */
+    fun rpkLaunch(id: String, fingerprint: ByteArray, uri: String = id): ByteArray =
+        command(Command.RPK, LAUNCH_APP) { message(22) { message(6) { basicInfo(1, id, fingerprint); string(2, uri) } } }
 
-    fun rpkSessionEnd(id: String, sha: ByteArray): ByteArray =
-        command(Command.RPK, 7) { message(22) { message(8) { app(id, sha); varint(2, 1) } } }
+    /** Tells the watch whether the phone side of [id] is there (PhoneAppStatus {basic_info, status}). */
+    fun phoneAppStatus(id: String, fingerprint: ByteArray, status: Int): ByteArray =
+        command(Command.RPK, SYNC_PHONE_APP_STATUS) { message(22) { message(8) { basicInfo(1, id, fingerprint); varint(2, status) } } }
 
-    fun rpkMessage(id: String, sha: ByteArray, payload: ByteArray): ByteArray =
-        command(Command.RPK, 8) { message(22) { message(9) { app(id, sha); bytes(2, payload) } } }
+    /** One message for the quick app (MessageContent {basic_info, content}): its `onmessage` gets [payload] as data. */
+    fun rpkMessage(id: String, fingerprint: ByteArray, payload: ByteArray): ByteArray =
+        command(Command.RPK, SEND_PHONE_MESSAGE) { message(22) { message(9) { basicInfo(1, id, fingerprint); bytes(2, payload) } } }
 
     // --- Data upload (type 22) ---
 
@@ -94,7 +119,7 @@ object XiaomiCommands {
     fun uploadRequest(fileType: Int, md5: ByteArray, size: Int): ByteArray =
         command(Command.DATA_UPLOAD, 0) { message(24) { message(1) { varint(1, fileType); bytes(2, md5); varint(3, size) } } }
 
-    /** An installed quick app as the watch lists it. */
+    /** An installed quick app as the watch lists it (AppItem {package_name, fingerprint, version_code, …, app_name}). */
     data class InstalledApp(val id: String, val sha: ByteArray, val name: String)
 
     fun installedApps(reply: Command): List<InstalledApp> =
@@ -104,32 +129,26 @@ object XiaomiCommands {
         }
 
     /**
-     * The bytes a quick app sent to the phone, if [c] carries any. Which subtype and field the watch uses for that is
-     * not documented anywhere: the message part of `RpkMessage` (22.9.2) is read first, then any value anywhere in a
-     * type-20 command that reads as a FullSkat Lite message (`{"t"}`, `{"m"}` or `{"data":{"m"}}`). A message part
-     * addressed to another app is never read.
+     * The content of a quick app's message to the phone (SEND_WEAR_MESSAGE, MessageContent in field 9), if [c] is one
+     * from [appId]. Any type-20 command with a message content counts, should a firmware use another subtype.
      */
     fun appPayload(c: Command, appId: String): ByteArray? {
         if (c.type != Command.RPK) return null
-        val msg = c.body.message(22)?.message(9)
-        val from = msg?.message(1)?.string(1)
+        val msg = c.body.message(22)?.message(9) ?: return null
+        val from = msg.message(1)?.string(1)
         if (from != null && from != appId) return null
-        msg?.bytes(2)?.let { return it }
-        if (c.subtype in QUIET_RPK) return null // replies the phone asked for: app lists, install answers
-        return c.body.allBytes().firstOrNull { QuickAppChannel.decode(it) != null }
+        return msg.bytes(2)
     }
 
     /**
-     * Whether [c] is the watch's 20/6 for [appId]: `{22: {5: {1: id, 2: sha}}}`, sent when the quick app starts and in
-     * answer to [rpkOpen]. Without an app id it is taken as ours (the phone opened no other app).
+     * When [c] is the watch's REQUEST_PHONE_APP_STATUS for [appId] (`{22: {5: {1: id, 2: fingerprint}}}`), the
+     * fingerprint it names (empty when it names none), else null. The watch sends it whenever the quick app starts.
      */
-    fun appStarted(c: Command, appId: String): Boolean {
-        if (c.type != Command.RPK || c.subtype != 6) return false
-        val rpk = c.body.message(22)
-        val id = rpk?.message(5)?.string(1) ?: rpk?.message(6)?.message(1)?.string(1)
-        return id == null || id == appId
+    fun appStatusRequest(c: Command, appId: String): ByteArray? {
+        if (c.type != Command.RPK || c.subtype != REQUEST_PHONE_APP_STATUS) return null
+        val info = c.body.message(22)?.message(5)
+        val id = info?.string(1)
+        if (id != null && id != appId) return null
+        return info?.bytes(2) ?: ByteArray(0)
     }
-
-    /** Type-20 replies that never carry a quick app's message. */
-    private val QUIET_RPK = setOf(0, 1, 2, 3)
 }

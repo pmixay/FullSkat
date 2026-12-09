@@ -1,11 +1,10 @@
 package com.fullskat.phone.xiaomi
 
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.take
-import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -20,7 +19,8 @@ import kotlin.concurrent.thread
 
 /**
  * The phone's protocol against a scripted watch written from docs/XIAOMI.md: version probe, session, auth,
- * encrypted commands, the quick-app list, opening the app channel and messages both ways, and an rpk upload.
+ * encrypted commands, the quick-app list, the app's REQUEST_PHONE_APP_STATUS answered with CONNECTED (the firmware's
+ * interconnect refuses the app's sends until then), messages both ways, and an rpk upload.
  */
 class FakeWatchTest {
     private val authKey = "00112233445566778899aabbccddeeff".unhex()
@@ -36,10 +36,17 @@ class FakeWatchTest {
         val uploaded = java.io.ByteArrayOutputStream()
         var expectedParts = -1
         var dropFirstData = true
+        /** What the firmware's interconnect keeps: the phone app said CONNECTED (SYNC_PHONE_APP_STATUS). */
+        @Volatile var phoneAppConnected = false
 
         fun send(frame: ByteArray) = synchronized(output) { output.write(frame); output.flush() }
 
-        fun sendCommand(c: ByteArray) {
+        /** FullSkat Lite opens on the watch: its interconnect asks for the phone app (REQUEST_PHONE_APP_STATUS). */
+        fun startApp() = sendCommand(ProtoWriter().varint(1, 20).varint(2, 6).message(22) {
+            message(5) { string(1, appId); bytes(2, sha) }
+        }.toByteArray())
+
+        @Synchronized fun sendCommand(c: ByteArray) {
             val k = keys
             val isAuth = c[1] == 0x01.toByte()
             val frame = if (isAuth || k == null) SppV2.data(seq, 1, 1, c) else SppV2.data(seq, 1, 2, XiaomiCrypto.ctr(k.watchKey, k.watchKey, c))
@@ -110,15 +117,20 @@ class FakeWatchTest {
                 c.type == 20 && c.subtype == 0 -> sendCommand(ProtoWriter().varint(1, 20).varint(2, 0).message(22) {
                     message(1) { message(1) { string(1, appId); bytes(2, sha); string(5, "FullSkat") } }
                 }.toByteArray())
-                c.type == 20 && c.subtype == 4 -> sendCommand(ProtoWriter().varint(1, 20).varint(2, 6).message(22) {
-                    message(5) { string(1, appId); bytes(2, sha) }
-                }.toByteArray())
+                c.type == 20 && c.subtype == 7 -> {
+                    val status = c.body.message(22)!!.message(8)!!
+                    check(status.message(1)!!.string(1) == appId) { "status for another app" }
+                    phoneAppConnected = status.int(2) == XiaomiCommands.APP_CONNECTED
+                    received += "status ${status.int(2)}"
+                }
                 c.type == 20 && c.subtype == 8 -> {
                     val text = c.body.message(22)!!.message(9)!!.bytes(2)!!.toString(Charsets.UTF_8)
                     received += "msg $text"
-                    // The quick app answers through interconnect: {m: "<json>"}
+                    // The quick app answers through interconnect ({m: "<json>"}) as SEND_WEAR_MESSAGE, which the
+                    // firmware only lets out once the phone app is connected (fail code 1006 otherwise).
+                    if (!phoneAppConnected) { received += "refused: not connected"; return }
                     val reply = JSONObject().put("m", JSONObject().put("t", "list").toString()).toString()
-                    sendCommand(ProtoWriter().varint(1, 20).varint(2, 8).message(22) {
+                    sendCommand(ProtoWriter().varint(1, 20).varint(2, 9).message(22) {
                         message(9) { message(1) { string(1, appId); bytes(2, sha) }; bytes(2, reply.toByteArray()) }
                     }.toByteArray())
                 }
@@ -149,10 +161,15 @@ class FakeWatchTest {
         }
 
         val app = QuickAppChannel(link, appId)
-        // The watch's answer to 20/4 (20/6) reads as "started", then comes the app's own message.
-        val incoming = async { withTimeout(10_000) { app.messages.take(2).toList().map { it.getString("t") } } }
+        val incoming = Channel<String>(Channel.UNLIMITED)
+        val collector = launch(start = CoroutineStart.UNDISPATCHED) { app.messages.collect { incoming.send(it.getString("t")) } }
+        // The app opens: the phone answers CONNECTED and reads it as "started"; then the app can answer messages.
+        watch.startApp()
+        assertEquals(QuickAppChannel.STARTED, withTimeout(10_000) { incoming.receive() })
+        assertTrue(app.isOpen)
         assertTrue(app.send(JSONObject().put("t", "state").put("linked", true)))
-        assertEquals(listOf(QuickAppChannel.STARTED, "list"), incoming.await())
+        assertEquals("list", withTimeout(10_000) { incoming.receive() })
+        collector.cancelAndJoin()
 
         val zip = java.io.ByteArrayOutputStream().also { out ->
             java.util.zip.ZipOutputStream(out).use { z ->
@@ -171,7 +188,8 @@ class FakeWatchTest {
         running.cancelAndJoin()
         phoneOut.close(); watchOut.close()
         val r = watch.received
-        assertTrue(r.toString(), r.containsAll(listOf("1/26", "1/27", "2/3", "20/0", "20/4", "20/1", "22/0")))
+        assertTrue(r.toString(), r.containsAll(listOf("1/26", "1/27", "2/3", "20/7", "status 1", "20/1", "22/0")))
+        assertTrue(r.toString(), r.none { it == "20/4" || it.startsWith("refused") }) // never launched, never refused
         assertTrue(r.toString(), r.any { it.startsWith("msg ") && it.contains("\"linked\":true") })
         assertTrue(r.toString(), r.contains("uploaded ${RpkPackage(zip).uploadBlob().size}"))
     }

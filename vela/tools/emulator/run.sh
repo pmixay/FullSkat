@@ -1,0 +1,35 @@
+#!/bin/bash
+# Builds FullSkat Lite from vela/src, installs it on the running emulator and starts it.
+#   tools/emulator/run.sh            as it is (shows "link needed": the emulator has no phone)
+#   tools/emulator/run.sh --sample   a copy that starts linked with five sample dialogs, to look at the pages
+# Needs adb (Android SDK platform-tools) on PATH; run from vela/.
+set -e
+vela=$(pwd)
+work=$(mktemp -d)
+cp -r "$vela/src" "$vela/package.json" "$work/"
+ln -s "$vela/node_modules" "$work/node_modules"
+if [ "$1" = --sample ]; then
+  python3 - "$work/src/app.ux" <<'PY'
+import sys, time
+p = sys.argv[1]; s = open(p).read()
+now = int(time.time() * 1000)
+titles = ["Погода на завтра в Москве", "Рецепт борща", "Why is the sky blue?", "Курс доллара", "Translate: good morning"]
+items = ",".join("{id:'d%d',title:'%s',at:%d}" % (i, t, now - i * 4000000) for i, t in enumerate(titles))
+old = "cache: { linked: false, dialogs: [],"
+assert old in s, "app.ux cache changed"
+open(p, 'w').write(s.replace(old, "cache: { linked: true, dialogs: [%s]," % items))
+PY
+fi
+(cd "$work" && npx aiot build > build.log 2>&1) || { tail -20 "$work/build.log"; exit 1; }
+rpk=$(ls "$work"/dist/*.rpk | head -1)
+adb=(adb -s emulator-5554)
+"${adb[@]}" shell am stop com.fullskat.phone > /dev/null 2>&1 || true
+"${adb[@]}" shell pm uninstall com.fullskat.phone > /dev/null 2>&1 || true
+sleep 2
+"${adb[@]}" push "$rpk" /data/quickapp/app/com.fullskat.phone.rpk
+"${adb[@]}" shell pm install /data/quickapp/app/com.fullskat.phone.rpk
+sleep 6
+"${adb[@]}" shell am start com.fullskat.phone
+sleep 4
+"${adb[@]}" shell am start com.fullskat.phone # the first start right after an install can land on the watch face
+rm -rf "$work"

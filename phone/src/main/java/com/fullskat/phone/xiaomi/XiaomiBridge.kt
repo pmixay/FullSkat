@@ -78,9 +78,15 @@ class XiaomiBridge(private val container: PhoneContainer) {
     }
 
     fun stop() {
-        job?.cancel()
+        val running = job
+        val ch = channel
         job = null
         _status.value = Status()
+        // Tell the watch app the phone side is gone (its sends then fail at once instead of timing out), then close.
+        scope.launch {
+            if (ch != null) kotlinx.coroutines.withTimeoutOrNull(1_500) { runCatching { ch.end() } }
+            running?.cancel()
+        }
     }
 
     /** Try again at once instead of after the back-off. */
@@ -179,8 +185,10 @@ class XiaomiBridge(private val container: PhoneContainer) {
                         val bundled = if (app != null) bundledRpk(container.appContext) else null
                         val outdated = bundled != null && store.liteVersion < bundled.versionCode
                         _status.update { it.copy(appInstalled = app != null, appOutdated = outdated) }
-                        // Nothing is sent to it unasked: opening its channel could bring the app up on the watch.
                         log(if (app != null) "FullSkat Lite is installed" else "FullSkat Lite is not installed")
+                        // The phone side is there: a FullSkat Lite already open on the watch may send again. (The app
+                        // itself is never launched from here; it asks for this status whenever it starts.)
+                        if (app != null && runCatching { ch.announce() }.getOrDefault(false)) log("told the watch the phone app is connected")
                         if (outdated && store.liteTried != bundled!!.versionCode) {
                             // The phone app was updated: bring the watch app along, once per version.
                             store.liteTried = bundled.versionCode
@@ -222,8 +230,8 @@ class XiaomiBridge(private val container: PhoneContainer) {
     }
 
     /**
-     * Tells the watch app it is linked (or not) now, if it is running: it is told again whenever it starts. Sending
-     * while it is closed would have to launch it (20/4), and an app the phone launched shows a blank screen.
+     * Tells the watch app it is linked (or not) now, if it is running: it is told again whenever it starts (and asks
+     * for the phone app's status), so a closed app is never launched for this.
      */
     fun pushState() {
         val session = lite ?: return
