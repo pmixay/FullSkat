@@ -20,6 +20,8 @@ import com.fullskat.watch.ui.dialogs.DialogsScreen
 import com.fullskat.core.ui.rich.LocalAttachments
 import com.fullskat.core.ui.rich.LocalFigureOpener
 import com.fullskat.watch.ui.figure.FigureScreen
+import com.fullskat.watch.ui.link.CodeLinkScreen
+import com.fullskat.watch.ui.link.CodeLinkViewModel
 import com.fullskat.watch.ui.link.LinkScreen
 import com.fullskat.watch.ui.settings.EffortScreen
 import com.fullskat.watch.ui.settings.ModelScreen
@@ -30,6 +32,7 @@ import kotlinx.coroutines.flow.StateFlow
 object Routes {
     const val DIALOGS = "dialogs"
     const val LINK = "link"
+    const val LINK_CODE = "link/code"
     const val SETTINGS = "settings"
     const val MODEL = "model"
     const val EFFORT = "effort"
@@ -66,7 +69,7 @@ fun FullSkatRoot(
         }
         // Unlinked (here, from the phone, or the token was revoked): back to the code.
         LaunchedEffect(cfg.paired) {
-            if (!cfg.paired && nav.currentDestination?.route.let { it != null && it != Routes.LINK }) {
+            if (!cfg.paired && nav.currentDestination?.route.let { it != null && it != Routes.LINK && it != Routes.LINK_CODE }) {
                 nav.navigate(Routes.LINK) { popUpTo(0) { inclusive = true } }
             }
         }
@@ -103,6 +106,15 @@ fun FullSkatRoot(
                         onLinked = {
                             nav.navigate(Routes.DIALOGS) { popUpTo(0) { inclusive = true } }
                         },
+                        onEnterCode = { nav.navigate(Routes.LINK_CODE) },
+                    )
+                }
+                composable(Routes.LINK_CODE) {
+                    CodeLinkScreen(
+                        vm = viewModel(factory = CodeLinkViewModel.Factory(container)),
+                        app = vm,
+                        onLinked = { nav.navigate(Routes.DIALOGS) { popUpTo(0) { inclusive = true } } },
+                        onLeave = { nav.popBackStack() },
                     )
                 }
                 composable(Routes.SETTINGS) {

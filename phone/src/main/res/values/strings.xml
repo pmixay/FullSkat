@@ -168,9 +168,10 @@
     <!-- Link a watch -->
     <string name="link_watch">Link a watch</string>
     <string name="link_device">Link a device</string>
-    <string name="link_device_desc">A phone or tablet with a code, a watch over Bluetooth</string>
+    <string name="link_device_desc">With a code, or a watch nearby over Bluetooth</string>
     <string name="link_code_title">With a linking code</string>
-    <string name="link_code_steps">On the new device: open FullSkat, enter the server address %1$s, choose “Linking code” and type this code.</string>
+    <string name="link_code_steps">On the new device (a phone, a tablet or a watch): open FullSkat, enter the server address %1$s, choose “Linking code” (on a watch: Enter code) and type this code.</string>
+    <string name="link_code_certificate">Certificate (the new device shows the same)</string>
     <string name="link_code_valid">Valid for %1$s · works once</string>
     <string name="link_code_expired">The code has expired.</string>
     <string name="link_code_new">New code</string>

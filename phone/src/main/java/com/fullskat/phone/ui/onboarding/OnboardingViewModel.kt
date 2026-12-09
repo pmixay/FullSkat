@@ -5,7 +5,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.fullskat.core.ServerEndpoint
+import com.fullskat.core.Probe
+import com.fullskat.core.ServerProbe
 import com.fullskat.core.net.ApiException
 import com.fullskat.phone.PhoneContainer
 import com.fullskat.phone.setup.InstallException
@@ -121,31 +122,23 @@ class OnboardingViewModel(private val app: PhoneContainer) : ViewModel() {
     /** Checks the address: a FullSkat server there becomes this install's server. */
     fun checkAddress() {
         if (!canCheck) return
-        val url = ServerEndpoint.normalize(address)
-        if (url == null) {
-            serverError = ServerError.INVALID
-            return
-        }
         checking = true
         serverError = null
         viewModelScope.launch {
             try {
-                if (app.core.api.check(ServerEndpoint(url))) {
-                    app.core.useServer(ServerEndpoint(url))
-                    step = SetupStep.SIGN_UP
-                } else {
-                    serverError = ServerError.NOT_FULLSKAT
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: ApiException) {
-                // A certificate no CA signed (made by our installer)? Show it, so the user can trust it.
-                val cert = runCatching { app.core.api.peekCertificate(url) }.getOrNull()
-                if (cert != null && e is ApiException.Network && looksLikeTls(e.message.orEmpty())) {
-                    untrusted = url to ServerEndpoint.pinOf(cert)
-                    step = SetupStep.TRUST
-                } else {
-                    serverError = ServerError.UNREACHABLE
+                when (val p = ServerProbe.probe(app.core.api, address)) {
+                    is Probe.Found -> {
+                        app.core.useServer(p.endpoint)
+                        step = SetupStep.SIGN_UP
+                    }
+                    // A certificate no CA signed (made by our installer)? Show it, so the user can trust it.
+                    is Probe.Untrusted -> {
+                        untrusted = p.url to p.pin
+                        step = SetupStep.TRUST
+                    }
+                    Probe.Invalid -> serverError = ServerError.INVALID
+                    Probe.NotFullSkat -> serverError = ServerError.NOT_FULLSKAT
+                    Probe.Unreachable -> serverError = ServerError.UNREACHABLE
                 }
             } finally {
                 checking = false
@@ -158,16 +151,9 @@ class OnboardingViewModel(private val app: PhoneContainer) : ViewModel() {
         val (url, pin) = untrusted ?: return
         checking = true
         viewModelScope.launch {
-            val endpoint = ServerEndpoint(url, pin)
-            val ok = try {
-                app.core.api.check(endpoint)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: ApiException) {
-                false
-            }
+            val endpoint = ServerProbe.trust(app.core.api, url, pin)
             checking = false
-            if (ok) {
+            if (endpoint != null) {
                 app.core.useServer(endpoint)
                 step = SetupStep.SIGN_UP
             } else {
@@ -415,10 +401,5 @@ class OnboardingViewModel(private val app: PhoneContainer) : ViewModel() {
 
     private companion object {
         const val LINK_CODE_DIGITS = 8
-
-        fun looksLikeTls(message: String): Boolean {
-            val m = message.lowercase()
-            return "certificate" in m || "trust anchor" in m || "ssl" in m || "handshake" in m || "pkix" in m
-        }
     }
 }

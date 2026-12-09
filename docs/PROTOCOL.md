@@ -87,6 +87,11 @@ sign-in. It gets its own token on the same account, so the dialogs, messages and
 * The passcode's per-IP limits apply (shared with `POST /v1/register`): 5 attempts per minute, and 10
   consecutive wrong codes lock the IP for 15 minutes (`429 locked`).
 
+A watch redeems a code too (Enter code on its setup screen, `device_kind` `watch`): it first checks the typed
+address with `GET /healthz`, and for a certificate no CA signed it shows the first 96 bits of the certificate's
+SHA-256 ("3B44 D3F0 9AF3 / 619E 5A36 EFA8"), which the phone's Link a device screen shows as well, and pins it once
+trusted.
+
 The phone app's Link a device screen makes a code as it opens and watches `GET /v1/devices` every 3 s for a
 device that was not there before (the one that used it); Wear OS watches nearby are found at the same time
 without a code (below).

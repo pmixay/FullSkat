@@ -46,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fullskat.core.ServerProbe
 import com.fullskat.core.link.WatchLink
 import com.fullskat.core.net.Device
 import com.fullskat.core.net.DeviceKind
@@ -60,6 +61,7 @@ fun LinkDeviceScreen(vm: LinkViewModel, onBack: () -> Unit, onInstallWatch: () -
         code = vm.code,
         joined = vm.joined,
         serverUrl = vm.serverUrl,
+        serverPin = vm.serverPin,
         onNewCode = vm::newCode,
         onAgain = vm::link,
         onBack = onBack,
@@ -79,6 +81,7 @@ fun LinkDeviceContent(
     code: CodeState,
     joined: Device?,
     serverUrl: String,
+    serverPin: String? = null,
     onNewCode: () -> Unit,
     onAgain: () -> Unit,
     onBack: () -> Unit,
@@ -100,7 +103,7 @@ fun LinkDeviceContent(
                 joined != null -> Done(joined.name.ifBlank { stringResource(R.string.device_unnamed) }, joined.kind, stringResource(R.string.link_joined_body), onBack)
                 state is LinkState.Linked -> Done(state.name.ifBlank { stringResource(R.string.link_your_watch) }, DeviceKind.WATCH, stringResource(R.string.link_done_body), onBack)
                 else -> {
-                    CodeCard(code, serverUrl, onNewCode)
+                    CodeCard(code, serverUrl, serverPin, onNewCode)
                     Spacer(Modifier.height(16.dp))
                     WatchCard(state, onAgain, onInstallWatch)
                     Spacer(Modifier.height(24.dp))
@@ -129,7 +132,7 @@ private fun CardTitle(icon: Int, text: String) {
 
 /** The code in large digits, how long it stays valid, and what to do with it on the new device. */
 @Composable
-private fun CodeCard(code: CodeState, serverUrl: String, onNewCode: () -> Unit) {
+private fun CodeCard(code: CodeState, serverUrl: String, serverPin: String?, onNewCode: () -> Unit) {
     Card {
         CardTitle(R.drawable.ic_phone, stringResource(R.string.link_code_title))
         Spacer(Modifier.height(20.dp))
@@ -176,6 +179,18 @@ private fun CodeCard(code: CodeState, serverUrl: String, onNewCode: () -> Unit) 
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
+        if (serverPin != null) {
+            // A self-signed server: the new device asks to trust its certificate; these are the digits to compare.
+            Spacer(Modifier.height(12.dp))
+            Text(stringResource(R.string.link_code_certificate), style = MaterialTheme.typography.labelMedium, color = Ember.label)
+            Text(
+                ServerProbe.shortFingerprint(serverPin),
+                fontFamily = FontFamily.Monospace,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+            )
+        }
         if (code !is CodeState.Loading) {
             Spacer(Modifier.height(8.dp))
             TextButton(onClick = onNewCode) {

@@ -508,10 +508,12 @@ val area = PI * r * r // 28.27
         captureScreen("18b_model_menu_limits")
     }
 
-    private fun linkShot(name: String, state: LinkState, code: CodeState = CodeState.Shown("48207316", System.currentTimeMillis() + 9 * 60_000L + 30_000L), joined: Device? = null) =
-        shot(name) { LinkDeviceContent(state, code, joined, "chat.example.org", {}, {}, {}, {}) }
+    private fun linkShot(name: String, state: LinkState, code: CodeState = CodeState.Shown("48207316", System.currentTimeMillis() + 9 * 60_000L + 30_000L), joined: Device? = null, pin: String? = null) =
+        shot(name) {
+            LinkDeviceContent(state, code, joined, "chat.example.org", serverPin = pin, onNewCode = {}, onAgain = {}, onBack = {}, onInstallWatch = {})
+        }
 
-    @Test fun link_watch() = linkShot("19_link_device", LinkState.Waiting("Galaxy Watch7"))
+    @Test fun link_watch() = linkShot("19_link_device", LinkState.Waiting("Galaxy Watch7"), pin = "3b44d3f09af3619e5a36efa86debc2807158e077457d41f683b9155ca7bd5f19")
 
     @Test fun link_watch_searching() = linkShot("19b_link_device_no_answer", LinkState.Searching(noAnswer = true))
 

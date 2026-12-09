@@ -102,6 +102,9 @@ class LinkViewModel(private val app: PhoneContainer) : ViewModel() {
     /** The address the new device enters. */
     val serverUrl: String get() = app.core.api.endpoint?.url.orEmpty()
 
+    /** The pin of a self-signed server's certificate: the new device shows its fingerprint to compare. */
+    val serverPin: String? get() = app.core.api.endpoint?.pin
+
     private var attempt: Job? = null
     private var codeJob: Job? = null
 

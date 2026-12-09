@@ -166,9 +166,10 @@
     <!-- Link a watch -->
     <string name="link_watch">Подключить часы</string>
     <string name="link_device">Подключить устройство</string>
-    <string name="link_device_desc">Телефон или планшет по коду, часы по Bluetooth</string>
+    <string name="link_device_desc">По коду или часы рядом по Bluetooth</string>
     <string name="link_code_title">По коду привязки</string>
-    <string name="link_code_steps">На новом устройстве: откройте FullSkat, введите адрес сервера %1$s, выберите «Код привязки» и введите этот код.</string>
+    <string name="link_code_steps">На новом устройстве (телефон, планшет или часы): откройте FullSkat, введите адрес сервера %1$s, выберите «Код привязки» (на часах: «Ввести код») и введите этот код.</string>
+    <string name="link_code_certificate">Сертификат (новое устройство покажет то же)</string>
     <string name="link_code_valid">Действует %1$s · один раз</string>
     <string name="link_code_expired">Срок действия кода истёк.</string>
     <string name="link_code_new">Новый код</string>
