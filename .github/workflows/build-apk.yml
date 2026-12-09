@@ -83,9 +83,11 @@ jobs:
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:8765/healthz > /dev/null && break; sleep 1; done
           ./gradlew :core:testDebugUnitTest -Pinterop=http://127.0.0.1:8765 --tests 'com.fullskat.core.ServerInteropTest' --no-daemon --console=plain || { cat "$RUNNER_TEMP/interop.log"; exit 1; }
 
-      # Renders the real screens on the JVM (Robolectric) for review; never blocks the APK.
+      # Renders the real screens on the JVM (Robolectric) for review; never blocks the APK. Skipped unless the
+      # repository variable CI_SCREENSHOTS is "true" (Settings -> Secrets and variables -> Actions -> Variables):
+      # screens are rendered locally instead (CLAUDE.md).
       - name: Screenshots
-        if: ${{ startsWith(github.ref, 'refs/heads/claude/') }}
+        if: ${{ vars.CI_SCREENSHOTS == 'true' && startsWith(github.ref, 'refs/heads/claude/') }}
         continue-on-error: true
         # Robolectric's native runtime now and then aborts the JVM while it starts ("JniConstants: Class not found"): try twice.
         run: |
@@ -95,7 +97,7 @@ jobs:
           exit 1
 
       - uses: actions/upload-artifact@v7
-        if: ${{ always() && startsWith(github.ref, 'refs/heads/claude/') }}
+        if: ${{ always() && vars.CI_SCREENSHOTS == 'true' && startsWith(github.ref, 'refs/heads/claude/') }}
         with:
           name: fullskat-screenshots
           path: |

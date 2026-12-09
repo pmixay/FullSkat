@@ -145,8 +145,9 @@ on tags `v*` (push only: no pull-request or manual triggers). The one uploaded a
 single zip (compression level 9) containing only `fullskat-phone.apk`. The phone APK carries both watch apps: the
 Wear OS APK (same version and key) and FullSkat Lite for Xiaomi watches (`vela/`, built first with Node), so
 installing the phone app is enough to put either watch app on the watch. It also runs the unit tests of all three Android modules, a client-server interop test
-(the Kotlin client against the real server with a scripted model, `tools/interop/`) and, on `claude/**`
-branches, renders the watch and phone screenshots (artifact `fullskat-screenshots`). To sign with
+(the Kotlin client against the real server with a scripted model, `tools/interop/`). Rendering the watch and
+phone screenshots (artifact `fullskat-screenshots`, `claude/**` branches) is skipped unless the repository variable
+`CI_SCREENSHOTS` is `true`; screens are rendered locally instead. To sign with
 your own key add the repository secrets `FULLSKAT_KEYSTORE_B64` (base64 of the `.jks`),
 `FULLSKAT_KEYSTORE_PASSWORD`, `FULLSKAT_KEY_ALIAS`, `FULLSKAT_KEY_PASSWORD`. The same
 workflow runs the server test suite.
