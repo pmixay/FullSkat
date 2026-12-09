@@ -89,6 +89,36 @@ class ApiClientTest {
         assertTrue(daily is ApiException.RateLimited && daily.code == "daily_limit" && daily.retryAfterSec == 3600)
     }
 
+    @Test fun aLinkingCodeSignsInToTheSameAccount() = runBlocking {
+        json(201, """{"code":"48207316","expires_in":600}""")
+        val code = api.createLinkCode("ptok")
+        assertEquals("48207316", code.code)
+        assertEquals(600, code.expiresInSec)
+        val issue = server.takeRequest()
+        assertEquals("/v1/link-codes", issue.url.encodedPath)
+        assertEquals("Bearer ptok", issue.headers["Authorization"])
+
+        json(201, """{"token":"t2","first_setup":false,"server_name":"FullSkat","user":{"id":"u_1","name":"u-1"},
+            "device":{"id":"tab","kind":"phone","name":"Tablet"},$modelInfo}""")
+        val s = api.redeemLinkCode("48207316", "tab", "Tablet", "phone")
+        assertEquals("t2", s.token)
+        assertEquals("u_1", s.user.id)
+        assertFalse(s.firstSetup)
+        val req = server.takeRequest()
+        assertEquals("/v1/link-codes/redeem", req.url.encodedPath)
+        assertEquals(null, req.headers["Authorization"])
+        val body = JSONObject(req.body!!.utf8())
+        assertEquals("48207316", body.getString("code"))
+        assertEquals("tab", body.getString("device_id"))
+
+        json(401, """{"error":"invalid_code","message":"no"}""")
+        assertTrue(runCatching { api.redeemLinkCode("1", "d", "n", "phone") }.exceptionOrNull() is ApiException.WrongCode)
+        json(400, """{"error":"invalid_code_format","message":"8 digits"}""")
+        assertTrue(runCatching { api.redeemLinkCode("1", "d", "n", "phone") }.exceptionOrNull() is ApiException.WrongCode)
+        json(429, """{"error":"locked","message":"wait"}""", mapOf("Retry-After" to "900"))
+        assertTrue(runCatching { api.redeemLinkCode("1", "d", "n", "phone") }.exceptionOrNull() is ApiException.Locked)
+    }
+
     @Test fun addingAWatchReturnsItsSession() = runBlocking {
         json(201, """{"token":"wtok","server_name":"FullSkat","user":{"id":"u_1","name":"u-1"},"device":{"id":"w","kind":"watch","name":"Watch"},$modelInfo}""")
         val watch = api.addDevice("ptok", "w", "Watch", "watch")
@@ -158,23 +188,24 @@ class ApiClientTest {
               "sources":[{"url":"https://ya.ru/x","title":"Яндекс"},{"url":"javascript:alert(1)","title":"bad"}],
               "attachments":[{"id":"a_1","mime":"image/jpeg","width":10,"height":20}],"model":"claude-haiku-5-5",
               "status":"done","created_at":3,"updated_at":4,"deleted":false,"seq":6}],
-            "prefs":{"model":null,"effort":"high","web_search":false,"figures":true},"seq":6,"more":true}""")
+            "prefs":{"model":null,"effort":"high","web_search":false,"figures":true,"brief":true},"seq":6,"more":true}""")
         val page = api.sync("tok", 4)
         assertEquals("/v1/sync", server.takeRequest().url.encodedPath)
         assertEquals("Погода", page.dialogs.single().title)
         val m = page.messages.single()
         assertEquals(listOf("https://ya.ru/x"), m.sources.map { it.url }) // only http(s)
         assertEquals("a_1", m.attachments.single().id)
-        assertEquals(Prefs(model = null, effort = "high", webSearch = false, figures = true), page.prefs)
+        assertEquals(Prefs(model = null, effort = "high", webSearch = false, figures = true, brief = true), page.prefs)
         assertEquals(6L, page.seq)
         assertTrue(page.more)
     }
 
     @Test fun putPrefsSendsChangesAndNullsForCleared() = runBlocking {
         json(200, """{"prefs":{"model":"claude-opus-5-5","effort":null,"web_search":true,"figures":true},"updated_at":1}""")
-        val saved = api.putPrefs("tok", Prefs(model = "claude-opus-5-5"), clear = setOf("effort"))
+        val saved = api.putPrefs("tok", Prefs(model = "claude-opus-5-5", brief = false), clear = setOf("effort"))
         val body = JSONObject(server.takeRequest().body!!.utf8())
         assertEquals("claude-opus-5-5", body.getString("model"))
+        assertFalse(body.getBoolean("brief"))
         assertTrue(body.isNull("effort"))
         assertFalse(body.has("web_search"))
         assertEquals("claude-opus-5-5", saved.model)
@@ -192,7 +223,7 @@ class ApiClientTest {
                 "event: delta\ndata: {\"text\":\"never read\"}\n\n",
         )
         val events = api.chat("tok", ChatRequest("d", "q", "Привет?", listOf("a_1"), 5, "ans", "ru-RU", webSearch = false)).toList()
-        assertEquals(listOf(ChatEvent.Thinking("Хм. "), ChatEvent.Delta("При"), ChatEvent.Delta("вет")), events.dropLast(1))
+        assertEquals(listOf(ChatEvent.Accepted, ChatEvent.Thinking("Хм. "), ChatEvent.Delta("При"), ChatEvent.Delta("вет")), events.dropLast(1))
         val done = events.last() as ChatEvent.Done
         assertEquals("ans", done.message!!.id)
         assertEquals(9L, done.seq)

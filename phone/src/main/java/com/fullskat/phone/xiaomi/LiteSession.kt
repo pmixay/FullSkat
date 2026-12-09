@@ -51,6 +51,12 @@ class LiteSession(
         val d = m.optString("d")
         when (t) {
             "hello" -> sendState()
+            // FullSkat Lite started on the watch: it shows "link needed" until it hears from the phone, and its own
+            // `hello` and `list` may never arrive, so the phone says what it would answer to both.
+            QuickAppChannel.STARTED -> {
+                sendState()
+                if (linked()) sendDialogs()
+            }
             "list" -> sendDialogs()
             "open" -> sendMessages(d)
             "del" -> if (d.isNotEmpty()) core.sync.deleteDialog(d)
@@ -133,7 +139,12 @@ class LiteSession(
                 )
             } catch (e: HeadsetMic.Failure) {
                 log("mic: ${e.code}")
-                send("t" to "error", "d" to dialogId, "code" to if (e.code == HeadsetMic.NO_MIC) "no_mic" else "voice", "x" to null)
+                when (e.code) {
+                    HeadsetMic.NO_MIC -> send("t" to "error", "d" to dialogId, "code" to "no_mic", "x" to null)
+                    // The watch shows the text of a "voice" error as it is.
+                    HeadsetMic.NO_MODEL -> send("t" to "error", "d" to dialogId, "code" to "voice", "x" to ctx.getString(R.string.lite_no_speech_model))
+                    else -> send("t" to "error", "d" to dialogId, "code" to "voice", "x" to null)
+                }
                 return@launch
             }
             send("t" to "heard", "d" to dialogId, "x" to heard, "final" to true)

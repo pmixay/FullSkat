@@ -33,6 +33,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,7 +49,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.fullskat.core.ui.theme.Ember
@@ -269,7 +276,9 @@ private fun InstallingStep(vm: OnboardingViewModel) {
     if (failed != null) {
         Spacer(Modifier.height(16.dp))
         Text(installErrorText(failed), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth())
-        if (failed.reason == InstallException.Reason.FAILED && failed.message.orEmpty().isNotBlank()) {
+        val details = failed.reason == InstallException.Reason.FAILED ||
+            (failed.reason == InstallException.Reason.UNREACHABLE && failed.step != InstallStep.CONNECT)
+        if (details && failed.message.orEmpty().isNotBlank()) {
             Spacer(Modifier.height(8.dp))
             Text(
                 failed.message.orEmpty(),
@@ -330,7 +339,9 @@ private fun stepName(s: InstallStep): String = stringResource(
 
 @Composable
 private fun installErrorText(e: InstallException): String = when (e.reason) {
-    InstallException.Reason.UNREACHABLE -> stringResource(R.string.setup_err_unreachable)
+    // Unreachable after the login worked: the connection broke during a step, the address was fine.
+    InstallException.Reason.UNREACHABLE -> if (e.step == InstallStep.CONNECT) stringResource(R.string.setup_err_unreachable)
+    else stringResource(R.string.setup_err_connection_lost, stepName(e.step))
     InstallException.Reason.LOGIN -> stringResource(R.string.setup_err_login)
     InstallException.Reason.NO_SUDO -> stringResource(R.string.setup_err_sudo)
     InstallException.Reason.FAILED -> stringResource(R.string.setup_err_failed, stepName(e.step))
@@ -354,31 +365,63 @@ private fun CodexOfferStep(vm: OnboardingViewModel) {
 @Composable
 private fun SignUpStep(vm: OnboardingViewModel, onDone: (firstSetup: Boolean, addAccounts: Boolean) -> Unit) {
     val focus = LocalFocusManager.current
+    val submit = {
+        focus.clearFocus()
+        vm.submit(onDone)
+    }
     Header(stringResource(R.string.app_name), stringResource(R.string.onboarding_intro))
-    OutlinedTextField(
-        value = vm.passcode,
-        onValueChange = vm::onPasscode,
-        label = { Text(stringResource(R.string.onboarding_passcode)) },
-        supportingText = { Text(stringResource(R.string.onboarding_passcode_hint)) },
-        singleLine = true,
-        enabled = !vm.busy,
-        isError = vm.error is SignUpError.WrongPasscode,
-        visualTransformation = PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = {
-            focus.clearFocus()
-            vm.register(onDone)
-        }),
-        modifier = Modifier.fillMaxWidth(),
-    )
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        JoinMode.entries.forEachIndexed { i, mode ->
+            SegmentedButton(
+                selected = vm.joinMode == mode,
+                onClick = { vm.onJoinMode(mode) },
+                enabled = !vm.busy,
+                shape = SegmentedButtonDefaults.itemShape(i, JoinMode.entries.size),
+            ) {
+                Text(stringResource(if (mode == JoinMode.PASSCODE) R.string.onboarding_mode_passcode else R.string.onboarding_mode_code))
+            }
+        }
+    }
+    Spacer(Modifier.height(20.dp))
+    when (vm.joinMode) {
+        JoinMode.PASSCODE -> OutlinedTextField(
+            value = vm.passcode,
+            onValueChange = vm::onPasscode,
+            label = { Text(stringResource(R.string.onboarding_passcode)) },
+            supportingText = { Text(stringResource(R.string.onboarding_passcode_hint)) },
+            singleLine = true,
+            enabled = !vm.busy,
+            isError = vm.error is SignUpError.WrongPasscode,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { submit() }),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        JoinMode.CODE -> OutlinedTextField(
+            value = vm.linkCode,
+            onValueChange = vm::onLinkCode,
+            label = { Text(stringResource(R.string.onboarding_link_code)) },
+            supportingText = { Text(stringResource(R.string.onboarding_link_code_hint)) },
+            singleLine = true,
+            enabled = !vm.busy,
+            isError = vm.error is SignUpError.WrongCode,
+            visualTransformation = LinkCodeTransformation,
+            textStyle = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Monospace),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { submit() }),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
     vm.error?.let { ErrorText(signUpErrorText(it)) }
     Spacer(Modifier.height(20.dp))
-    PrimaryButton(stringResource(R.string.onboarding_sign_up), enabled = vm.canSubmit, busy = vm.busy) {
-        focus.clearFocus()
-        vm.register(onDone)
-    }
+    PrimaryButton(
+        stringResource(if (vm.joinMode == JoinMode.PASSCODE) R.string.onboarding_sign_up else R.string.onboarding_join),
+        enabled = vm.canSubmit,
+        busy = vm.busy,
+        onClick = submit,
+    )
     Spacer(Modifier.height(28.dp))
-    Note(stringResource(R.string.onboarding_first_note))
+    Note(stringResource(if (vm.joinMode == JoinMode.PASSCODE) R.string.onboarding_first_note else R.string.onboarding_code_note))
     Spacer(Modifier.height(12.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
@@ -388,6 +431,19 @@ private fun SignUpStep(vm: OnboardingViewModel, onDone: (firstSetup: Boolean, ad
             modifier = Modifier.weight(1f, fill = false),
         )
         TextButton(onClick = vm::changeServer, enabled = !vm.busy) { Text(stringResource(R.string.setup_change_server)) }
+    }
+}
+
+/** Shows the code's 8 digits as "1234 5678"; the field holds digits only. */
+private object LinkCodeTransformation : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val raw = text.text
+        val shown = if (raw.length > 4) raw.substring(0, 4) + " " + raw.substring(4) else raw
+        val map = object : OffsetMapping {
+            override fun originalToTransformed(offset: Int) = if (offset > 4) offset + 1 else offset
+            override fun transformedToOriginal(offset: Int) = if (offset > 4) (offset - 1).coerceAtMost(raw.length) else offset.coerceAtMost(raw.length)
+        }
+        return TransformedText(AnnotatedString(shown), map)
     }
 }
 
@@ -408,6 +464,7 @@ private fun Note(text: String) {
 @Composable
 private fun signUpErrorText(e: SignUpError): String = when (e) {
     SignUpError.WrongPasscode -> stringResource(R.string.onboarding_wrong)
+    SignUpError.WrongCode -> stringResource(R.string.onboarding_wrong_code)
     is SignUpError.Locked -> stringResource(R.string.onboarding_locked, durationText(e.retryAfterSec))
     SignUpError.Offline -> stringResource(R.string.onboarding_offline)
     is SignUpError.Server -> stringResource(R.string.onboarding_server_error, e.message)

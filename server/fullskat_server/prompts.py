@@ -36,20 +36,27 @@ DEVICES = {
     },
 }
 
+BRIEF_PROMPT = "Keep your answers brief."
+
 FIGURES_PROMPT = """
 DRAWING. You have a `draw` tool: the app draws and animates the figure natively. Use it when a picture explains better than words: the user asks to draw, plot, graph, chart or show something, the shape of a function or curve, a comparison of a few numbers, a geometric construction, a simple diagram. Do not draw for plain facts. Call it once with a complete, simple figure (at most 3 curves or 8 bars, short labels), then add at most one short sentence; do not describe the picture. Never draw with ASCII art, SVG or code blocks, and never write ```figure blocks yourself.
 """
 
 
-def build_system_prompt(locale: str, today: date | None = None, figures: bool = False, device: str = "watch") -> str:
+def build_system_prompt(
+    locale: str, today: date | None = None, figures: bool = False, device: str = "watch", brief: bool = False
+) -> str:
     """Render the system prompt with the current date, the client's locale and its device kind.
 
     `figures` adds the instructions for the `draw` tool; send it only when the request offers the tool.
     `device` is the asking device's kind: "watch" gets the short-answer guidance, anything else ("phone",
     "other") the phone's, which allows somewhat longer answers.
+    `brief` (the user's "brief answers" setting) adds "Keep your answers brief." after the length guidance.
     """
     current = today or date.today()
-    texts = DEVICES["watch"] if device == "watch" else DEVICES["phone"]
+    texts = dict(DEVICES["watch"] if device == "watch" else DEVICES["phone"])
+    if brief:
+        texts["length"] = f"{texts['length']} {BRIEF_PROMPT}"
     return SYSTEM_PROMPT.format(
         **texts, date=current.isoformat(), locale=locale or "unknown", figures=FIGURES_PROMPT if figures else ""
     )

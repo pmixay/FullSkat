@@ -28,6 +28,7 @@ import com.fullskat.phone.xiaomi.MiFitnessLog
 import com.fullskat.phone.xiaomi.MiPairingNotification
 import com.fullskat.phone.xiaomi.MiPairingOverlay
 import com.fullskat.phone.xiaomi.XiaomiStore
+import com.fullskat.phone.xiaomi.hex
 import kotlinx.coroutines.launch
 
 /** A Bluetooth-paired Xiaomi watch the user can pick. */
@@ -118,6 +119,8 @@ class XiaomiSetupViewModel(private val app: PhoneContainer) : ViewModel(), Xiaom
         state = state.copy(
             saved = saved,
             selected = saved?.address,
+            // The key stays in the field: the saved one, or what was entered last time before leaving the screen.
+            key = saved?.key?.hex() ?: bridge.store.draft,
             linked = bridge.store.linked,
             bundled = XiaomiBridge.bundledRpk(context) != null,
         )
@@ -166,7 +169,15 @@ class XiaomiSetupViewModel(private val app: PhoneContainer) : ViewModel(), Xiaom
     fun refresh() {
         val missing = missing()
         state = state.copy(missingPermissions = missing, watches = if (Manifest.permission.BLUETOOTH_CONNECT in missing) emptyList() else pairedWatches())
-        if (state.selected == null) state = state.copy(selected = state.watches.singleOrNull()?.address)
+        if (state.selected == null) state.watches.singleOrNull()?.address?.let(::select)
+    }
+
+    /** A new key in the field: kept at once, and remembered for the chosen watch when it is a valid key. */
+    private fun keyChanged(text: String, fromLog: Boolean) {
+        state = state.copy(key = text, keyFromLog = fromLog)
+        bridge.store.draft = text
+        val key = XiaomiStore.parseKey(text) ?: return
+        state.selected?.let { bridge.store.remember(it, key) }
     }
 
     @SuppressLint("MissingPermission") // only called once BLUETOOTH_CONNECT is granted
@@ -197,7 +208,8 @@ class XiaomiSetupViewModel(private val app: PhoneContainer) : ViewModel(), Xiaom
 
     override fun useLogKey(key: MiFitnessLog.LogKey) {
         key.mac?.let { mac -> state.watches.firstOrNull { MiAccount.sameAddress(it.address, mac) } }?.let { state = state.copy(selected = it.address) }
-        state = state.copy(key = key.key, keyFromLog = true, miLogOpen = false, account = state.account.copy(used = null))
+        keyChanged(key.key, fromLog = true)
+        state = state.copy(miLogOpen = false, account = state.account.copy(used = null))
     }
 
     override fun onCleared() {
@@ -275,17 +287,23 @@ class XiaomiSetupViewModel(private val app: PhoneContainer) : ViewModel(), Xiaom
 
     override fun useAccountWatch(watch: MiAccount.AccountWatch) {
         state.watches.firstOrNull { MiAccount.sameAddress(it.address, watch.mac) }?.let { state = state.copy(selected = it.address) }
-        state = state.copy(key = watch.key, keyFromLog = false)
+        keyChanged(watch.key, fromLog = false)
         account { it.copy(used = watch.name, open = false) }
     }
 
+    /** Choosing a watch fills in the key known for it, unless another valid key is already being entered. */
     override fun select(address: String) {
         state = state.copy(selected = address)
+        val known = bridge.store.keyFor(address)
+        val typed = XiaomiStore.parseKey(state.key)
+        when {
+            known != null && (typed == null || state.saved != null) -> state = state.copy(key = known.hex(), keyFromLog = false)
+            typed != null && state.saved?.address.let { it == null || it == address } -> bridge.store.remember(address, typed)
+            known == null && state.saved != null -> state = state.copy(key = "") // the saved watch's key is not this one's
+        }
     }
 
-    override fun setKey(text: String) {
-        state = state.copy(key = text.take(80), keyFromLog = false)
-    }
+    override fun setKey(text: String) = keyChanged(text.take(80), fromLog = false)
 
     /** Saves the watch and key and starts the link (the service keeps it in the background). */
     override fun connect() {
@@ -293,7 +311,8 @@ class XiaomiSetupViewModel(private val app: PhoneContainer) : ViewModel(), Xiaom
         val key = XiaomiStore.parseKey(state.key) ?: return
         val name = state.watches.firstOrNull { it.address == address }?.name ?: address
         bridge.store.save(address, name, key)
-        state = state.copy(saved = bridge.store.watch, key = "")
+        bridge.store.draft = ""
+        state = state.copy(saved = bridge.store.watch, key = key.hex())
         LiteBridgeService.start(context)
         bridge.reconnect()
     }
@@ -335,7 +354,8 @@ class XiaomiSetupViewModel(private val app: PhoneContainer) : ViewModel(), Xiaom
         LiteBridgeService.stop(context)
         bridge.stop()
         bridge.store.forget()
-        state = state.copy(saved = null, linked = false, key = "")
+        // The key stays known: picking the watch again (or another one) fills it in.
+        state = state.copy(saved = null, linked = false, key = state.selected?.let(bridge.store::keyFor)?.hex() ?: "")
     }
 
     /**

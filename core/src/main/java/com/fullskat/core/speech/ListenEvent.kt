@@ -10,8 +10,11 @@ sealed interface ListenEvent {
     data class Error(val code: String, val message: String) : ListenEvent
 }
 
-/** A speech recogniser: [LocalSpeech] in the apps, a fake in tests. */
+/** A speech recogniser: the watch's own model, GigaAM-v4 on the phone (also for the watch through it), a fake in tests. */
 interface SpeechEngine {
+    /** The recogniser can run at all (a model that has to be downloaded first is not there yet: false). */
+    val available: Boolean get() = true
+
     /** The model is in memory: listening starts without delay. */
     val loaded: Boolean
 

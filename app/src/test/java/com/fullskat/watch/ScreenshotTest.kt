@@ -28,6 +28,11 @@ import com.fullskat.watch.domain.TurnState
 import com.fullskat.watch.ui.AppViewModel
 import com.fullskat.watch.ui.chat.ChatScreen
 import com.fullskat.watch.ui.dialogs.DialogsScreen
+import com.fullskat.core.ServerEndpoint
+import com.fullskat.watch.ui.link.AddressError
+import com.fullskat.watch.ui.link.CodeError
+import com.fullskat.watch.ui.link.CodeLinkContent
+import com.fullskat.watch.ui.link.CodeLinkState
 import com.fullskat.watch.ui.link.LinkContent
 import com.fullskat.core.link.WatchLink
 import com.fullskat.watch.link.PhoneLinkState
@@ -191,6 +196,22 @@ class ScreenshotTest {
     @Test fun link_signed_out() = shot("03_link_signed_out") { LinkContent(PhoneLinkState.Failed(WatchLink.Errors.SIGNED_OUT)) }
 
     @Test fun link_done() = shot("04_link_done") { LinkContent(PhoneLinkState.Linked) }
+
+    @Test fun link_code_address() = shot("04b_link_code_address") {
+        CodeLinkContent(CodeLinkState.Address("203.0.113.7:8443", error = AddressError.UNREACHABLE))
+    }
+
+    @Test fun link_code_trust() = shot("04c_link_code_trust") {
+        CodeLinkContent(CodeLinkState.Trust("203.0.113.7:8443", "https://203.0.113.7:8443", "3b44d3f09af3619e5a36efa86debc2807158e077457d41f683b9155ca7bd5f19"))
+    }
+
+    @Test fun link_code_keypad() = shot("04d_link_code_keypad") {
+        CodeLinkContent(CodeLinkState.Code("chat.example.org", ServerEndpoint("https://chat.example.org"), digits = "482073"))
+    }
+
+    @Test fun link_code_wrong() = shot("04e_link_code_wrong") {
+        CodeLinkContent(CodeLinkState.Code("chat.example.org", ServerEndpoint("https://chat.example.org"), error = CodeError.Wrong))
+    }
 
     @Test fun chat_with_photo() {
         val id = runBlocking {

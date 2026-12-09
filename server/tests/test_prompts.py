@@ -28,3 +28,11 @@ def test_prompt_follows_the_asking_device():
     for prompt in (watch, phone):
         assert "{intro}" not in prompt and "{length}" not in prompt and "{screen}" not in prompt
         assert "Current date: 2026-10-27. User locale: ru-RU." in prompt
+
+
+def test_brief_answers_add_one_line():
+    for device in ("watch", "phone"):
+        plain = build_system_prompt("en-US", date(2026, 10, 27), device=device)
+        brief = build_system_prompt("en-US", date(2026, 10, 27), device=device, brief=True)
+        assert "Keep your answers brief." in brief and "Keep your answers brief." not in plain
+        assert brief.replace(" Keep your answers brief.", "") == plain

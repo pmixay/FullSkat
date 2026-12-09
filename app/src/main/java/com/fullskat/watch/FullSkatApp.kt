@@ -9,7 +9,10 @@ import com.fullskat.watch.data.prefs.SettingsRepository
 import com.fullskat.watch.domain.AssistantTurn
 import com.fullskat.watch.link.PhoneLink
 import com.fullskat.watch.ui.AppViewModel
-import com.fullskat.core.speech.LocalSpeech
+import com.fullskat.watch.speech.LocalSpeech
+import com.fullskat.watch.speech.PhoneSpeech
+import com.fullskat.core.speech.FallbackSpeech
+import com.fullskat.core.speech.SpeechEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -25,10 +28,16 @@ class AppContainer(val appContext: Context) {
     /** Linking with the phone (the only setup): the phone hands over the server and this watch's session. */
     val phoneLink: PhoneLink by lazy { PhoneLink(context, core, AppViewModel::deviceName) }
     val settings: SettingsRepository by lazy { SettingsRepository(context, core.session) }
+    /** The watch's own recogniser (small-ru-vosk): the default, and the fallback of Better transcription. */
     val speech: LocalSpeech by lazy { LocalSpeech(context) }
+    private val phoneSpeech: PhoneSpeech by lazy { PhoneSpeech(context) }
     val audioCapture: AudioCapture by lazy { AudioCapture() }
 
-    fun newTurn(): AssistantTurn = AssistantTurn(context, core, settings, speech, audioCapture)
+    /** The recogniser for the next utterance: GigaAM on the phone first with Better transcription on, else the watch's. */
+    suspend fun speechEngine(): SpeechEngine =
+        if (settings.current().betterTranscription) FallbackSpeech(phoneSpeech, speech) else speech
+
+    fun newTurn(): AssistantTurn = AssistantTurn(context, core, settings, ::speechEngine, audioCapture)
 }
 
 class FullSkatApp : Application() {

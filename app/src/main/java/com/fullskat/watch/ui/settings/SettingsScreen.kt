@@ -75,6 +75,23 @@ fun SettingsScreen(vm: AppViewModel, onModel: () -> Unit, onEffort: () -> Unit, 
             }
             item {
                 SwitchButton(
+                    checked = cfg.brief,
+                    onCheckedChange = vm::setBrief,
+                    modifier = itemModifier,
+                    label = { Text(stringResource(R.string.settings_brief)) },
+                )
+            }
+            item {
+                SwitchButton(
+                    checked = cfg.betterTranscription,
+                    onCheckedChange = vm::setBetterTranscription,
+                    modifier = itemModifier,
+                    label = { Text(stringResource(R.string.settings_better_transcription)) },
+                    secondaryLabel = { Text(stringResource(R.string.settings_better_transcription_desc), maxLines = 3, overflow = TextOverflow.Ellipsis) },
+                )
+            }
+            item {
+                SwitchButton(
                     checked = cfg.haptics,
                     onCheckedChange = vm::setHaptics,
                     modifier = itemModifier,
@@ -219,7 +236,7 @@ private fun ProviderHeader(group: ProviderGroup, expanded: Boolean, selectedMode
     val hint = listOfNotNull(
         selectedModel?.takeIf { !expanded }?.let(::modelDisplayName),
         group.usageLabel.ifBlank { null },
-    ).joinToString(" · ")
+    ).joinToString(", ")
     FilledTonalButton(
         onClick = onToggle,
         modifier = itemModifier,

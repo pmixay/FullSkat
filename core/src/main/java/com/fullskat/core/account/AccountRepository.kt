@@ -4,11 +4,12 @@ import com.fullskat.core.ServerEndpoint
 import com.fullskat.core.net.ApiClient
 import com.fullskat.core.net.ApiException
 import com.fullskat.core.net.Device
+import com.fullskat.core.net.LinkCode
 import com.fullskat.core.net.Session
 import com.fullskat.core.session.SessionStore
 import com.fullskat.core.sync.SyncEngine
 
-/** Sign-up, adding a watch, devices and the shared session around them. */
+/** Sign-up (passcode or linking code), adding a device, devices and the shared session around them. */
 class AccountRepository(
     private val api: ApiClient,
     private val session: SessionStore,
@@ -20,6 +21,23 @@ class AccountRepository(
         session.save(s)
         sync.sync()
         return s
+    }
+
+    /**
+     * Joins the account of the device that showed this linking code (instead of the passcode): its dialogs and
+     * preferences sync here. Throws WrongCode, Locked, RateLimited, Network...
+     */
+    suspend fun signInWithCode(code: String, deviceName: String): Session {
+        val s = api.redeemLinkCode(code.filter(Char::isDigit), session.deviceId(), deviceName, session.deviceKind)
+        session.save(s)
+        sync.sync()
+        return s
+    }
+
+    /** A linking code with which another device signs in to this account. */
+    suspend fun createLinkCode(): LinkCode {
+        val token = session.token() ?: throw ApiException.Unauthorized("not signed in")
+        return api.createLinkCode(token)
     }
 
     /**

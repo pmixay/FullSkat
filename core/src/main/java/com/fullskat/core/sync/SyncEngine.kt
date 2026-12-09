@@ -172,6 +172,7 @@ class SyncEngine(
             effort = if ("effort" in clear) null else change.effort ?: cur.effort,
             webSearch = if ("web_search" in clear) null else change.webSearch ?: cur.webSearch,
             figures = if ("figures" in clear) null else change.figures ?: cur.figures,
+            brief = if ("brief" in clear) null else change.brief ?: cur.brief,
         )
         session.savePrefs(merged)
         val payload = JSONObject().put("prefs", JsonModels.prefsJson(change)).put("clear", org.json.JSONArray(clear.toList()))

@@ -1,14 +1,16 @@
 <template>
   <!-- One choice from a list the phone sends: the model (grouped by provider, as on the main app) or the effort. -->
   <div class="page">
-    <list class="list">
-      <list-item type="head" class="head"><text class="header">{{ title }}</text></list-item>
-      <list-item type="{{ $item.group ? 'group' : 'option' }}" class="{{ $item.group ? 'group' : 'option' }}" for="{{ options }}" onclick="choose($item)">
-        <text class="{{ $item.group ? 'group-text' : ($item.on ? 'option-text option-on' : 'option-text') }}">{{ $item.name }}</text>
-        <image class="tick" if="{{ $item.on }}" src="/common/check.png"></image>
-      </list-item>
-      <list-item type="pad" class="pad"></list-item>
-    </list>
+    <scroll class="list" scroll-y="true">
+      <div class="column">
+        <div class="head"><text class="header">{{ title }}</text></div>
+        <div class="{{ $item.group ? 'group' : 'option' }}" for="{{ options }}" onclick="choose($item)">
+          <text class="{{ $item.group ? 'group-text' : ($item.on ? 'option-text option-on' : 'option-text') }}">{{ $item.name }}</text>
+          <image class="tick" if="{{ $item.on }}" src="/common/check.png"></image>
+        </div>
+        <div class="pad"></div>
+      </div>
+    </scroll>
   </div>
 </template>
 
@@ -69,8 +71,21 @@ export default {
 .list {
   width: 100%;
   height: 100%;
+  /* Containers lay out as rows by default: as a row, the scroll would stretch its column to its own height and
+     have nothing to scroll. */
+  flex-direction: column;
+}
+/* The one child of the scroll: the rows top to bottom, each as wide as the screen (minus its margins). The column
+   and its rows keep their natural height (flex-shrink 0): Vela lays out with Yoga, where everything shrinks to fit
+   by default, which squeezed the rows into the screen's height instead of letting the column scroll. */
+.column {
+  width: 100%;
+  flex-direction: column;
+  align-items: stretch;
+  flex-shrink: 0;
 }
 .head {
+  flex-shrink: 0;
   justify-content: center;
   padding: 30px 0 12px 0;
 }
@@ -80,6 +95,7 @@ export default {
   font-weight: bold;
 }
 .group {
+  flex-shrink: 0;
   padding: 18px 40px 6px 40px;
 }
 .group-text {
@@ -87,6 +103,7 @@ export default {
   color: #8a857c;
 }
 .option {
+  flex-shrink: 0;
   flex-direction: row;
   align-items: center;
   margin: 4px 24px;
@@ -107,6 +124,7 @@ export default {
   height: 40px;
 }
 .pad {
+  flex-shrink: 0;
   height: 60px;
 }
 </style>

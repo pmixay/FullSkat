@@ -3,26 +3,28 @@
        left, its reasoning folded under "Thinking"), the half-circle mic on the bottom edge (a stop button while the
        answer arrives), an error chip, and the full-screen listening view with a ring that follows the voice. -->
   <stack class="page">
-    <list class="list" id="list">
-      <list-item type="top" class="top"></list-item>
-      <list-item type="empty" class="empty-row" if="{{ messages.length === 0 && state !== 'thinking' }}">
-        <text class="empty">{{ $t('chat.empty') }}</text>
-      </list-item>
-      <list-item type="{{ $item.r === 'u' ? 'user' : 'bot' }}" class="{{ $item.r === 'u' ? 'row-user' : 'row-bot' }}" for="{{ messages }}">
-        <div class="think-head" if="{{ $item.th }}" onclick="toggleThinking($idx)">
-          <text class="think-title">{{ $t('chat.thinkingTitle') }}{{ $item.p && !$item.x ? '…' : '' }}</text>
-          <image class="chevron {{ $item.open ? 'chevron-up' : '' }}" src="/common/chevron.png"></image>
+    <scroll class="list" scroll-y="true" id="list">
+      <div class="column">
+        <div class="top"></div>
+        <div class="empty-row" if="{{ messages.length === 0 && state !== 'thinking' }}">
+          <text class="empty">{{ $t('chat.empty') }}</text>
         </div>
-        <text class="think-text" if="{{ $item.th && $item.open }}">{{ $item.th }}</text>
-        <text class="bubble-user" if="{{ $item.r === 'u' }}">{{ $item.x }}</text>
-        <text class="bubble-bot" if="{{ $item.r === 'a' && ($item.x || !$item.th) }}">{{ $item.x || '…' }}</text>
-        <text class="not-sent" if="{{ $item.err }}">{{ $t('chat.notSent') }}</text>
-      </list-item>
-      <list-item type="thinking" class="row-bot" if="{{ state === 'thinking' }}">
-        <text class="status">{{ $t('chat.thinking') }}</text>
-      </list-item>
-      <list-item type="pad" class="pad"></list-item>
-    </list>
+        <div class="{{ $item.r === 'u' ? 'row-user' : 'row-bot' }}" for="{{ messages }}">
+          <div class="think-head" if="{{ $item.th }}" onclick="toggleThinking($idx)">
+            <text class="think-title">{{ $t('chat.thinkingTitle') }}{{ $item.p && !$item.x ? '…' : '' }}</text>
+            <image class="chevron {{ $item.open ? 'chevron-up' : '' }}" src="/common/chevron.png"></image>
+          </div>
+          <text class="think-text" if="{{ $item.th && $item.open }}">{{ $item.th }}</text>
+          <text class="bubble-user" if="{{ $item.r === 'u' }}">{{ $item.x }}</text>
+          <text class="bubble-bot" if="{{ $item.r === 'a' && ($item.x || !$item.th) }}">{{ $item.x || '…' }}</text>
+          <text class="not-sent" if="{{ $item.err }}">{{ $t('chat.notSent') }}</text>
+        </div>
+        <div class="row-bot" if="{{ state === 'thinking' }}">
+          <text class="status">{{ $t('chat.thinking') }}</text>
+        </div>
+        <div class="pad"></div>
+      </div>
+    </scroll>
 
     <div class="bottom">
       <div class="half accent" if="{{ state === 'idle' || state === 'failed' }}" onclick="listen">
@@ -194,9 +196,9 @@ export default {
   },
 
   scrollDown() {
+    // A top beyond the end stops at the end: the newest message and the padding under it.
     const list = this.$element('list')
-    // +2: the top padding row, and the empty-state row or the "Thinking…" row may sit before the bottom padding.
-    if (list) list.scrollTo({ index: this.messages.length + 2 })
+    if (list) list.scrollTo({ top: 100000, behavior: 'instant' })
   },
 
   listen() {
@@ -233,8 +235,21 @@ export default {
 .list {
   width: 100%;
   height: 100%;
+  /* Containers lay out as rows by default: as a row, the scroll would stretch its column to its own height and
+     have nothing to scroll. */
+  flex-direction: column;
+}
+/* The one child of the scroll: the rows top to bottom, each as wide as the screen (minus its margins). The column
+   and its rows keep their natural height (flex-shrink 0): Vela lays out with Yoga, where everything shrinks to fit
+   by default, which squeezed the rows into the screen's height instead of letting the column scroll. */
+.column {
+  width: 100%;
+  flex-direction: column;
+  align-items: stretch;
+  flex-shrink: 0;
 }
 .empty-row {
+  flex-shrink: 0;
   padding: 120px 40px 0 40px;
 }
 .empty {
@@ -245,16 +260,19 @@ export default {
   text-align: center;
 }
 .row-user {
+  flex-shrink: 0;
   flex-direction: column;
   align-items: flex-end;
   padding: 6px 30px 6px 64px;
 }
 .row-bot {
+  flex-shrink: 0;
   flex-direction: column;
   align-items: flex-start;
   padding: 6px 16px 6px 20px;
 }
 .top {
+  flex-shrink: 0;
   height: 30px;
 }
 .bubble-user {
@@ -307,6 +325,7 @@ export default {
   padding: 8px 28px;
 }
 .pad {
+  flex-shrink: 0;
   height: 96px;
 }
 .bottom {

@@ -5,6 +5,7 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.MediaRecorder
 import com.fullskat.core.audio.AudioCapture
+import com.fullskat.phone.PhoneApp
 import com.fullskat.phone.ui.chat.VoiceError
 import com.fullskat.phone.ui.chat.VoiceInput
 import kotlinx.coroutines.Dispatchers
@@ -17,8 +18,8 @@ import kotlin.coroutines.resumeWithException
 /**
  * The watch's microphone, the way calls use it: a Xiaomi watch is a Bluetooth hands-free headset of the phone, so the
  * phone opens its call audio (SCO) and records through it, as the dialer and the system recorder do. Speech is
- * recognised on the phone by FullSkat's own recogniser (the watch app's model, as in the phone app's dictation); only
- * the words go to the watch.
+ * recognised on the phone by GigaAM-v4 (as in the phone app's dictation; downloaded in Settings); only the words go to
+ * the watch.
  */
 class HeadsetMic(private val context: Context) {
     class Failure(val code: String) : Exception(code)
@@ -31,6 +32,7 @@ class HeadsetMic(private val context: Context) {
      * heard). Throws [Failure] ("no_mic" when the watch's call audio is not available, else a recogniser error).
      */
     suspend fun listen(watchAddress: String?, onPartial: (String) -> Unit, onLevel: (Float) -> Unit): String {
+        if (!PhoneApp.container(context).speech.available) throw Failure(NO_MODEL)
         val device = route(watchAddress) ?: throw Failure(NO_MIC)
         try {
             if (!awaitRoute(device)) throw Failure(NO_MIC)
@@ -96,5 +98,8 @@ class HeadsetMic(private val context: Context) {
 
     companion object {
         const val NO_MIC = "no_mic"
+
+        /** GigaAM is not downloaded on the phone. */
+        const val NO_MODEL = "voice_no_model"
     }
 }

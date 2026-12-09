@@ -160,3 +160,71 @@ async def test_concurrent_first_registrations_agree_on_one_passcode(app: FastAPI
     statuses = sorted(r.status_code for r in results)
     assert statuses == [201, 401, 401]  # exactly one set the passcode; the others did not match it
     assert sum(1 for r in results if r.status_code == 201 and r.json()["first_setup"]) == 1
+
+
+# ---- linking codes ------------------------------------------------------------------------
+
+
+async def test_a_linking_code_signs_a_new_device_in_to_the_same_account(client: AsyncClient) -> None:
+    phone = await register(client)
+    issued = await client.post("/v1/link-codes", headers=bearer(phone["token"]))
+    assert issued.status_code == 201
+    code = issued.json()["code"]
+    assert len(code) == 8 and code.isdigit() and issued.json()["expires_in"] == 600
+
+    # Typed as the apps show it, with a space in the middle.
+    joined = await client.post("/v1/link-codes/redeem", json={
+        "code": f"{code[:4]} {code[4:]}", "device_id": "tablet-1", "device_name": "Tab S10", "device_kind": "phone",
+    })
+    assert joined.status_code == 201, joined.text
+    body = joined.json()
+    assert body["user"] == phone["user"]
+    assert body["device"]["id"] == "tablet-1" and body["device"]["current"] is True
+    assert body["first_setup"] is False and body["owner"] is True
+    assert (await client.get("/v1/me", headers=bearer(body["token"]))).json()["user"]["id"] == phone["user"]["id"]
+    names = [d["id"] for d in (await client.get("/v1/devices", headers=bearer(phone["token"]))).json()["devices"]]
+    assert names == ["phone-1", "tablet-1"]
+
+    # Once only.
+    again = await client.post("/v1/link-codes/redeem", json={"code": code, "device_id": "tablet-2"})
+    assert again.status_code == 401 and again.json()["error"] == "invalid_code"
+
+
+async def test_linking_codes_expire_and_are_replaced(tmp_path: Path) -> None:
+    clock = FakeClock()
+    app = create_app(Settings(_env_file=None, data_dir=tmp_path), clock=clock)
+    app.state.llm_factory = lambda *a, **k: FakeLLM()
+    async with app.router.lifespan_context(app):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            phone = await register(client)
+            first = (await client.post("/v1/link-codes", headers=bearer(phone["token"]))).json()["code"]
+            second = (await client.post("/v1/link-codes", headers=bearer(phone["token"]))).json()["code"]
+            old = await client.post("/v1/link-codes/redeem", json={"code": first, "device_id": "t1"})
+            assert old.status_code == 401  # a new code replaces the device's earlier one
+            clock.advance(601)
+            late = await client.post("/v1/link-codes/redeem", json={"code": second, "device_id": "t1"})
+            assert late.status_code == 401 and late.json()["error"] == "invalid_code"
+
+
+async def test_linking_code_redeem_validates_and_limits(client: AsyncClient) -> None:
+    phone = await register(client)
+    code = (await client.post("/v1/link-codes", headers=bearer(phone["token"]))).json()["code"]
+    bad = await client.post("/v1/link-codes/redeem", json={"code": "12ab", "device_id": "t1"})
+    assert bad.status_code == 400 and bad.json()["error"] == "invalid_code_format"
+    self_link = await client.post("/v1/link-codes/redeem", json={"code": code, "device_id": "phone-1"})
+    assert self_link.status_code == 400
+    assert (await client.post("/v1/link-codes")).status_code == 401  # issuing needs a session
+    # The passcode's per-IP limit covers redeeming too (register above was the first attempt).
+    statuses = [
+        (await client.post("/v1/link-codes/redeem", json={"code": "00000000", "device_id": f"x{i}"})).status_code
+        for i in range(4)
+    ]
+    assert statuses[-1] == 429
+
+
+async def test_unlinking_a_device_voids_its_linking_code(client: AsyncClient) -> None:
+    phone = await register(client)
+    watch = await add_watch(client, phone["token"])
+    code = (await client.post("/v1/link-codes", headers=bearer(watch["token"]))).json()["code"]
+    assert (await client.delete("/v1/devices/watch-1", headers=bearer(phone["token"]))).status_code == 204
+    assert (await client.post("/v1/link-codes/redeem", json={"code": code, "device_id": "t1"})).status_code == 401

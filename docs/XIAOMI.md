@@ -20,7 +20,7 @@ phone's account. Only short plain texts travel to the watch.
 | Sideloading needs Mi Fitness's debug menu or a third-party client | The phone app installs the rpk itself over Bluetooth. |
 | Only one phone app can hold the watch's link at a time | Mi Fitness must be force-stopped while FullSkat serves the watch. |
 
-## Installing (phone: Settings → Install the watch app → Xiaomi HyperOS)
+## Installing (phone: Settings → Link a device → Xiaomi or Redmi watch → Set up)
 
 1. **Watch and key.** Pair the watch with Mi Fitness as usual: that creates the Bluetooth bond and the watch's call
    audio (hands-free) profile. Get the watch's 16-byte **auth key** (32 hex characters, made at pairing; see
@@ -115,6 +115,12 @@ Without signing in, any of these ways gets the key:
 Unpairing the watch in Mi Fitness, or resetting the watch, makes a new key. Force-stopping or uninstalling Mi Fitness
 keeps the key, and Mi Fitness must not be running while FullSkat serves the watch.
 
+FullSkat keeps the key (`XiaomiStore`): what is in the field is saved as soon as it is typed or found, the key of
+each watch it was entered for is remembered, and **Forget this watch** keeps those keys, so picking the watch again
+fills its key in. Uninstalling FullSkat deletes them. Builds signed with different keys cannot update each other
+(CI signs with a new debug key on every run unless the signing secrets are set, see the README), so installing
+such a build means uninstalling first, and the key has to be found again.
+
 ## What the firmware allows (checked December 2026)
 
 - **Microphone:** Xiaomi's quick-app reference lists `@system.record` (recording, with PCM frames) as supported on the
@@ -158,12 +164,43 @@ watch (`FakeWatchTest`).
   - 20/1 install request (package, versionCode, size), then 22/0 upload request (type 64, MD5, size).
   - Then the blob `00 40 MD5 size data CRC32`, in parts of (chunk − 4) bytes, each with total and index, on channel 2.
   - The watch confirms with 20/2.
-* **Quick-app messages**:
-  - 20/0 lists installed apps (their id and hash are needed below). 20/4 opens the app channel, and the watch answers
-    20/6. 20/8 carries one message (`RpkMessage {app, payload}`).
-  - The watch → phone direction is not publicly documented. FullSkat accepts any type-20 command that carries a message
-    part, and reads `{"m":"<json>"}` (what `interconnect.send({data:{m}})` produces) as well as bare JSON.
-  - The setup screen's **Details** shows the link log, which helps if a firmware differs.
+* **Quick apps** (command type 20, `wear_thirdparty_app`): the subtypes and field numbers below are the firmware's own,
+  read from the debug symbols of the Vela watch image the emulator SDK ships (`ThirdpartyApp.ThirdpartyAppID`).
+
+  | Subtype | Name | Direction | Body (`22.<field>`) |
+  |---|---|---|---|
+  | 0 | GET_INSTALLED_LIST | ↔ | 1: list of `{1 id, 2 fingerprint, 3 versionCode, 4 canRemove, 5 name}` |
+  | 1 | PREPARE_INSTALL_APP | ↔ | 2: install request, 3: answer |
+  | 2 | REPORT_INSTALL_RESULT | watch → | 4 |
+  | 3 | REMOVE_APP | phone → | 5: `BasicInfo {1 id, 2 fingerprint}` |
+  | 4 | LAUNCH_APP | phone → | 6: `{1 BasicInfo, 2 uri}` |
+  | 6 | REQUEST_PHONE_APP_STATUS | watch → | 5: `BasicInfo` |
+  | 7 | SYNC_PHONE_APP_STATUS | phone → | 8: `{1 BasicInfo, 2 status}`: 1 connected, 2 disconnected, 3 uninstalled |
+  | 8 | SEND_PHONE_MESSAGE | phone → | 9: `{1 BasicInfo, 2 content}` |
+  | 9 | SEND_WEAR_MESSAGE | watch → | 9: `{1 BasicInfo, 2 content}` |
+
+  Subtypes 10 and up are WeChat, Mi Home and other built-in services (an empty 20/10 arrives at connect; ignored).
+* **The handshake that opens the watch → phone way**: when a quick app that uses `system.interconnect` starts, the
+  watch sends REQUEST_PHONE_APP_STATUS (20/6) and keeps the app's link "not connected" until the phone answers
+  SYNC_PHONE_APP_STATUS CONNECTED (20/7). Until then every `send` fails on the watch itself with code 1006 (the
+  firmware logs `[interconnect] status is not connected, send failed`), so nothing reaches the phone. This was the
+  one-way link seen on a Redmi Watch 6 Lite: the phone's messages arrived, the app's `hello` never left the watch.
+  - `QuickAppChannel` answers every 20/6 for FullSkat Lite at once with 20/7 CONNECTED (the fingerprint from the
+    request), then reads it as "started": `LiteSession` sends `state`, `settings` and, when linked, `dialogs`.
+  - On connecting, when the app is installed, the phone also sends 20/7 CONNECTED unasked (what Mi Fitness does), so
+    an app left open across a reconnect can send again. On closing it sends DISCONNECTED.
+  - The bytes other clients send as "session end" (20/7 `{8: {app, 2: 1}}`) are this CONNECTED status.
+* **Messages**: phone → watch is SEND_PHONE_MESSAGE (20/8), watch → phone is SEND_WEAR_MESSAGE (20/9). The content is
+  what `interconnect.send({data: {m}})` produces, `{"m": "<json>"}` (plain JSON is accepted too). Content addressed
+  to another app is never read.
+  - The phone never sends LAUNCH_APP: an app the phone launched came up as a blank grey screen, and a closed app is
+    told everything again when it starts. Unasked messages (`pushState`) go only to an app that runs.
+* **Details** on the setup screen shows the link log: `watch 20/6: FullSkat Lite started, answered connected`, every
+  message from the watch (`watch 20/9: hello`) and to it (`to watch: state linked=true`), and any other quick-app
+  command in full (`quick app 20/x: {…}`), which is how a firmware that differs shows up.
+* **On the watch**, when a send fails or the link reports a problem, the main page says "The phone doesn't hear this
+  watch" with the codes (`send 1006, diag 1001, closed`): the `fail` code of `interconnect.send`, the result of
+  `interconnect.diagnosis` (run when nothing has been sent yet) and whether the link is open.
 
 ## Messages between FullSkat Lite and the phone (`vela/src/common/link.js` ↔ `LiteSession`)
 
@@ -204,8 +241,9 @@ and the call recorder use its microphone. FullSkat does the same (`HeadsetMic`):
 1. On `listen`, the phone routes call audio to the watch: `AudioManager.setCommunicationDevice(<the watch's SCO
    device>)`, and waits until the route is up.
 2. The phone records the watch microphone itself (`AudioCapture`, VOICE_COMMUNICATION, 16 kHz, the watch's SCO
-   device preferred), sends the voice level to the watch and recognises the sound with FullSkat's own on-device model
-   (`LocalSpeech`, the Wear watch app's), as the phone's dictation does.
+   device preferred), sends the voice level to the watch and recognises the sound with GigaAM-v4 on the phone
+   (`GigaAmSpeech`), as the phone's dictation does. Without the model downloaded (Settings → Speech recognition) the
+   watch gets a `voice` error whose text says where to download it.
 3. Partial words go to the watch as `heard`. `stop` (tap on the watch), or 2.5 s of quiet after words, gives the
    final text. The route is then released. The question goes through the phone's normal chat (`ChatTurns`), so it
    also appears on the phone and on a Wear watch.
@@ -222,8 +260,11 @@ then answer `no_mic` until FullSkat is opened once.
 
 The following could not be confirmed without the hardware. The link log under Details exists to help with them.
 
-- How a Vela firmware delivers quick-app → phone messages. FullSkat accepts any type-20 command with a message part.
-- Whether 20/7 ("session end") is needed. FullSkat sends it only when closing.
+- Whether every firmware delivers watch messages as 20/9 (the symbols are from the emulator's image). If the watch
+  says "link needed" while the phone says linked, Details and the watch's own line tell which way fails: no
+  `watch 20/6` line means the phone never heard the app start (Mi Fitness running again and holding the link is the
+  usual reason). `watch 20/6` without any `watch 20/9` line, with the watch showing `send 1006`, means the watch did
+  not take the CONNECTED answer.
 - Whether the Redmi Watch 6 accepts the toolkit's debug-signed rpk from a third-party client on every firmware. Mi
   Fitness's developer install accepts debug builds.
 
@@ -236,9 +277,19 @@ npm test          # translations, page texts, router, helpers
 npm run build     # dist/com.fullskat.phone.debug.<version>.rpk (CI copies it into the phone APK)
 ```
 
-* The pages are `src/pages/{index,chat,settings,pick}`. The shared link and voice modules live in `src/app.ux`, so
+* The pages are `src/pages/{index,chat,settings,pick}`. Lists are a `scroll` with a column `div` of plain `div`
+  rows: Vela's `list`/`list-item` rendered as an empty grey screen on the watch firmware (reproduced in the
+  emulator). Layout is Yoga's: containers are rows unless `flex-direction: column`, and children shrink unless
+  `flex-shrink: 0`, so every row sets it. The shared link and voice modules live in `src/app.ux`, so
   every page uses one connection (`this.$app.$def.link`).
 * Icons come from the Wear app's own vector drawables: `node vela/tools/icons.js`, run from the repository root.
 * Look without a watch: `node vela/tools/preview.js <out dir>` renders the pages with their real styles at 432 × 514.
+* The real watch firmware in an emulator (QEMU ARM, no KVM needed), from `vela/`:
+  `npx aiot initEmulatorEnv` once (downloads the SDK and the `vela-miwear-watch-5.0` image to `~/.vela/sdk`), then
+  `node tools/emulator/vvd.js create`, `node tools/emulator/vvd.js start &`, and `tools/emulator/run.sh --sample`
+  (builds the pages, installs them over adb and starts them linked with sample dialogs; without `--sample` it shows
+  the link screen). `node tools/emulator/vvd.js shot out.png` takes a screenshot, `tap x y` taps. There is no phone,
+  so the main page shows `send 1006`, the firmware's own "not connected" refusal. The emulator lays pages out at
+  466 px wide, wider than the 432 px screen; the watch does not.
 * Phone side tests: `./gradlew :phone:testDebugUnitTest --tests 'com.fullskat.phone.xiaomi.*'`. Screenshots of the
   setup: `PhoneScreenshotTest.xiaomi_*`.

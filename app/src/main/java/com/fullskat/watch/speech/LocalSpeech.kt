@@ -1,7 +1,10 @@
-package com.fullskat.core.speech
+package com.fullskat.watch.speech
 
 import android.content.Context
 import android.util.Log
+import com.fullskat.core.speech.ListenEvent
+import com.fullskat.core.speech.SpeechEngine
+import com.fullskat.core.speech.SpeechText
 import com.k2fsa.sherpa.onnx.OnlineModelConfig
 import com.k2fsa.sherpa.onnx.OnlineRecognizer
 import com.k2fsa.sherpa.onnx.OnlineRecognizerConfig
@@ -16,13 +19,12 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * On-device Russian speech recognition: sherpa-onnx with the streaming Zipformer "small-ru-vosk"
- * transducer (int8, ~23 MB, Apache-2.0), used by the watch app and the phone app alike. Audio never leaves the
- * device.
+ * The watch's own Russian speech recognition: sherpa-onnx with the streaming Zipformer "small-ru-vosk"
+ * transducer (int8, ~23 MB, Apache-2.0). Audio never leaves the watch. It is the default, and the fallback when
+ * "Better transcription" (GigaAM-v4 on the phone, [PhoneSpeech]) cannot reach the phone.
  *
- * Why this model: it is the only Russian model that streams (words appear while you are still
- * talking) and is small enough for a watch. The offline Russian models (GigaAM, Zipformer-ru) are
- * 60-200 MB and cannot give live partials; T-one (123 MB, telephone-band) is too heavy.
+ * Why this model: it streams (words appear while you are still talking) and is small enough for a watch. GigaAM-v4
+ * streams too but is 250 MB and needs a phone's CPU and memory; T-one (123 MB, telephone-band) is too heavy.
  */
 class LocalSpeech(private val context: Context) : SpeechEngine {
     private val lock = Any()

@@ -21,8 +21,8 @@ import kotlinx.coroutines.launch
 
 /**
  * A RecognitionService is required for an app to be selectable as the digital assistant.
- * This one is real: it recognises Russian speech on the watch with the same on-device engine
- * as the app and reports partial and final results through the standard SpeechRecognizer
+ * This one is real: it recognises Russian speech with the same engine as the app (the watch's own
+ * model, or GigaAM on the phone with Better transcription) and reports partial and final results through the standard SpeechRecognizer
  * callbacks, so other apps on the watch can use FullSkat's recognition too.
  */
 class FullSkatRecognitionService : RecognitionService() {
@@ -34,7 +34,8 @@ class FullSkatRecognitionService : RecognitionService() {
         current?.cancel()
         val container = FullSkatApp.container(this)
         current = scope.launch {
-            if (!container.speech.loaded) container.speech.warmUp()
+            val speech = container.speechEngine()
+            if (!speech.loaded) speech.warmUp()
             try {
                 coroutineScope {
                     val stopSignal = MutableSharedFlow<Unit>(replay = 1).also { this@FullSkatRecognitionService.stopSignal = it }
@@ -48,7 +49,7 @@ class FullSkatRecognitionService : RecognitionService() {
                         }
                     }
                     var delivered = false
-                    container.speech.listen(pcm, stopSignal).collect { ev ->
+                    speech.listen(pcm, stopSignal).collect { ev ->
                         when (ev) {
                             ListenEvent.Ready -> listener.readyForSpeech(Bundle())
                             is ListenEvent.Partial -> {

@@ -52,18 +52,26 @@ class ChatRepository(
 ) {
     private val dao = db.dao()
 
-    /** Throws [ApiException] on failure (after saving what streamed); cancelling the collector stops the answer. */
+    /**
+     * Throws [ApiException] on failure (after saving what streamed); cancelling the collector stops the answer.
+     *
+     * [retryOf]: the id of a question marked not sent, sent again under the same ids. The answer's id follows from
+     * the question's ([answerIdFor]), so when the first attempt did reach the server after all, the server recognises
+     * the request and streams that answer instead of starting a second one.
+     */
     fun send(
         dialogId: String,
         text: String,
         attachments: List<AttachmentRef> = emptyList(),
         locale: String,
         options: ChatOptions = ChatOptions(),
+        retryOf: String? = null,
     ): Flow<ChatProgress> = flow {
         val token = session.token() ?: throw ApiException.Unauthorized("not signed in")
-        val now = System.currentTimeMillis()
-        val messageId = UUID.randomUUID().toString()
-        val answerId = UUID.randomUUID().toString()
+        val earlier = retryOf?.let { dao.message(it) }
+        val now = earlier?.createdAt ?: System.currentTimeMillis()
+        val messageId = earlier?.id ?: UUID.randomUUID().toString()
+        val answerId = answerIdFor(messageId)
         val existing = dao.dialog(dialogId)
         val title = existing?.title?.ifBlank { null } ?: text.trim().take(60)
         dao.upsertDialog(
@@ -99,6 +107,7 @@ class ChatRepository(
                     dao.updateMessageStatus(messageId, MessageStatus.DONE, null) // the server has the question
                 }
                 when (ev) {
+                    ChatEvent.Accepted -> Unit
                     is ChatEvent.Thinking, is ChatEvent.Delta -> {
                         if (ev is ChatEvent.Thinking) tb.append(ev.text) else sb.append((ev as ChatEvent.Delta).text)
                         val t = System.currentTimeMillis()
@@ -139,17 +148,23 @@ class ChatRepository(
             // Stop: the server ends the answer with what it has; keep the same text here
             withContext(NonCancellable) {
                 runCatching { api.stop(token, answerId) }
-                if (sb.isEmpty()) dao.deleteMessage(answerId) else write(MessageStatus.DONE)
+                if (!heard) {
+                    // stopped before the server answered: whether it has the question, sync will tell
+                    dao.deleteLocalOnly(answerId)
+                    dao.markUnsent(messageId, null)
+                } else if (sb.isEmpty()) dao.deleteLocalOnly(answerId) else write(MessageStatus.DONE)
             }
             throw e
         } catch (e: ApiException) {
             withContext(NonCancellable) {
                 if (!heard) {
-                    // the question never reached the server
-                    dao.deleteMessage(answerId)
-                    dao.updateMessageStatus(messageId, MessageStatus.ERROR, e.message)
+                    // No answer to the request: the question most likely did not reach the server. If it did (the
+                    // response was lost), the server's copy replaces these marks with the next sync, and a retry
+                    // under the same ids gets the same answer.
+                    dao.deleteLocalOnly(answerId)
+                    dao.markUnsent(messageId, e.message)
                 } else if (!finished) {
-                    if (sb.isEmpty()) dao.deleteMessage(answerId) else write(MessageStatus.DONE)
+                    if (sb.isEmpty()) dao.deleteLocalOnly(answerId) else write(MessageStatus.DONE)
                 }
             }
             throw e
@@ -165,6 +180,11 @@ class ChatRepository(
         runCatching { api.stop(token, answerId) }
     }
 
-    /** Sends a question that failed to reach the server again, as a new turn. */
+    /** Forgets a question that failed to reach the server. */
     suspend fun discardFailed(messageId: String) = dao.deleteMessage(messageId)
+
+    companion object {
+        /** The answer's id for a question: the same question sent again names the same answer (see [send]). */
+        fun answerIdFor(messageId: String): String = UUID.nameUUIDFromBytes("answer:$messageId".toByteArray()).toString()
+    }
 }

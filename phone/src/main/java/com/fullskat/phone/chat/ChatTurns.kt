@@ -21,7 +21,13 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /** What the user sends: text plus images to upload ([images]) or already uploaded ones ([uploaded], a retry). */
-data class Draft(val text: String, val images: List<Uri> = emptyList(), val uploaded: List<AttachmentRef> = emptyList()) {
+/** [retryOf]: the id of a question marked not sent that this draft sends again (same ids, see ChatRepository.send). */
+data class Draft(
+    val text: String,
+    val images: List<Uri> = emptyList(),
+    val uploaded: List<AttachmentRef> = emptyList(),
+    val retryOf: String? = null,
+) {
     val isEmpty: Boolean get() = text.isBlank() && images.isEmpty() && uploaded.isEmpty()
 }
 
@@ -75,7 +81,7 @@ class ChatTurns(private val core: FullSkatCore, private val scope: CoroutineScop
             preparing = false
             set(dialogId, Turn.Waiting(null))
             var answerId: String? = null
-            core.chat.send(dialogId, draft.text.trim(), refs, locale).collect { p ->
+            core.chat.send(dialogId, draft.text.trim(), refs, locale, retryOf = draft.retryOf).collect { p ->
                 when (p) {
                     is ChatProgress.Started -> {
                         answerId = p.answerId

@@ -31,6 +31,9 @@ class WatchLinkTest {
         assertNull(WatchLink.grant("""{"url":"http://x","token":"t","user":{},"device":{}}""".toByteArray())) // HTTPS only
         assertNull(WatchLink.request("""{"device_id":""}""".toByteArray()))
         assertEquals(WatchLink.Request("w1", "Watch"), WatchLink.request(WatchLink.requestBytes(WatchLink.Request("w1", "Watch"))))
+        assertEquals(WatchLink.Request("w1", "Watch", false), WatchLink.request(WatchLink.requestBytes(WatchLink.Request("w1", "Watch", false))))
+        // older watches send no signed_in at all
+        assertEquals(null, WatchLink.request("""{"device_id":"w1","device_name":"Watch"}""".toByteArray())!!.signedIn)
         assertEquals(WatchLink.Errors.SERVER, WatchLink.error("nope".toByteArray()))
         assertEquals(WatchLink.Errors.SIGNED_OUT, WatchLink.error(WatchLink.errorBytes(WatchLink.Errors.SIGNED_OUT)))
     }

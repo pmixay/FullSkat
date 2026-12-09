@@ -36,3 +36,6 @@
 -dontwarn com.sun.jna.**
 -dontwarn org.apache.logging.log4j.**
 -dontwarn org.slf4j.**
+
+# ONNX Runtime (GigaAM speech recognition): its JNI layer creates and reads these classes by name.
+-keep class ai.onnxruntime.** { *; }

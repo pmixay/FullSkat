@@ -45,7 +45,12 @@ class XiaomiBridge(private val container: PhoneContainer) {
         val appOutdated: Boolean = false,
         val battery: Int? = null,
         val installProgress: Float? = null,
-    )
+        /** When FullSkat Lite last spoke on this connection (it started, or sent a message); null: not yet. */
+        val appHeardAt: Long? = null,
+    ) {
+        /** Everything works: connected, the app installed, and it has spoken to this phone on this connection. */
+        val working: Boolean get() = phase == Phase.CONNECTED && appInstalled == true && appHeardAt != null
+    }
 
     val store = XiaomiStore(container.appContext)
     private val context: Context = container.appContext
@@ -78,9 +83,15 @@ class XiaomiBridge(private val container: PhoneContainer) {
     }
 
     fun stop() {
-        job?.cancel()
+        val running = job
+        val ch = channel
         job = null
         _status.value = Status()
+        // Tell the watch app the phone side is gone (its sends then fail at once instead of timing out), then close.
+        scope.launch {
+            if (ch != null) kotlinx.coroutines.withTimeoutOrNull(1_500) { runCatching { ch.end() } }
+            running?.cancel()
+        }
     }
 
     /** Try again at once instead of after the back-off. */
@@ -96,10 +107,10 @@ class XiaomiBridge(private val container: PhoneContainer) {
             try {
                 session(watch)
                 backoff = 5_000L
-                _status.update { it.copy(phase = Phase.WAITING, code = XiaomiException.CLOSED) }
+                _status.update { it.copy(phase = Phase.WAITING, code = XiaomiException.CLOSED, appHeardAt = null) }
             } catch (e: XiaomiException) {
                 log("connection ended: ${e.code} (${e.message})")
-                _status.update { it.copy(phase = Phase.FAILED, code = e.code) }
+                _status.update { it.copy(phase = Phase.FAILED, code = e.code, appHeardAt = null) }
                 if (e.code == XiaomiException.WRONG_KEY) break // the same key fails the same way: wait for a new one
             } catch (e: SecurityException) {
                 log("no Bluetooth permission")
@@ -107,7 +118,7 @@ class XiaomiBridge(private val container: PhoneContainer) {
                 break
             } catch (e: IOException) {
                 log("can't connect: ${e.message}")
-                _status.update { it.copy(phase = Phase.FAILED, code = if (bluetoothOn()) "io" else "bluetooth_off") }
+                _status.update { it.copy(phase = Phase.FAILED, code = if (bluetoothOn()) "io" else "bluetooth_off", appHeardAt = null) }
             }
             val seen = retryNow.value
             kotlinx.coroutines.withTimeoutOrNull(backoff) { retryNow.first { it != seen } }
@@ -161,6 +172,11 @@ class XiaomiBridge(private val container: PhoneContainer) {
                         if (c.type == Command.SYSTEM && c.subtype == 1) {
                             c.body.message(4)?.message(2)?.message(1)?.int(1)?.let { level -> _status.update { it.copy(battery = level) } }
                         }
+                        // Everything else the watch sends goes to Details (quick-app commands: QuickAppChannel), so a
+                        // quick app's messages show up whatever command the firmware puts them in.
+                        val known = c.type == Command.AUTH || c.type == Command.RPK || c.type == Command.DATA_UPLOAD ||
+                            (c.type == Command.SYSTEM && c.subtype in 1..3)
+                        if (!known) log("watch ${c.type}/${c.subtype}: ${c.body.toString().take(300)}")
                     }
                 }
                 if (link.state.first { it == XiaomiLink.State.READY || it == XiaomiLink.State.CLOSED } == XiaomiLink.State.READY) {
@@ -168,14 +184,21 @@ class XiaomiBridge(private val container: PhoneContainer) {
                     val session = LiteSession(container, ch, mic, store, watch.address, this, ::log)
                     channel = ch
                     lite = session
-                    launch { ch.messages.collect { m -> launch { runCatching { session.onMessage(m) }.onFailure { log("message failed: $it") } } } }
+                    launch {
+                        ch.messages.collect { m ->
+                            _status.update { it.copy(appHeardAt = System.currentTimeMillis()) }
+                            launch { runCatching { session.onMessage(m) }.onFailure { log("message failed: $it") } }
+                        }
+                    }
                     launch {
                         val app = runCatching { ch.find() }.getOrNull()
                         val bundled = if (app != null) bundledRpk(container.appContext) else null
                         val outdated = bundled != null && store.liteVersion < bundled.versionCode
                         _status.update { it.copy(appInstalled = app != null, appOutdated = outdated) }
-                        // Nothing is sent to it unasked: opening its channel could bring the app up on the watch.
                         log(if (app != null) "FullSkat Lite is installed" else "FullSkat Lite is not installed")
+                        // The phone side is there: a FullSkat Lite already open on the watch may send again. (The app
+                        // itself is never launched from here; it asks for this status whenever it starts.)
+                        if (app != null && runCatching { ch.announce() }.getOrDefault(false)) log("told the watch the phone app is connected")
                         if (outdated && store.liteTried != bundled!!.versionCode) {
                             // The phone app was updated: bring the watch app along, once per version.
                             store.liteTried = bundled.versionCode
@@ -208,7 +231,7 @@ class XiaomiBridge(private val container: PhoneContainer) {
         try {
             ch.install(rpk) { p -> _status.update { it.copy(installProgress = p) } }
             store.liteVersion = rpk.versionCode
-            _status.update { it.copy(appInstalled = true, appOutdated = false, installProgress = null) }
+            _status.update { it.copy(appInstalled = true, appOutdated = false, installProgress = null, appHeardAt = null) }
             log("installed ${rpk.id} ${rpk.versionName}")
         } catch (e: Exception) {
             _status.update { it.copy(installProgress = null) }
@@ -216,9 +239,13 @@ class XiaomiBridge(private val container: PhoneContainer) {
         }
     }
 
-    /** Tells the watch app it is linked (or not) now. */
+    /**
+     * Tells the watch app it is linked (or not) now, if it is running: it is told again whenever it starts (and asks
+     * for the phone app's status), so a closed app is never launched for this.
+     */
     fun pushState() {
         val session = lite ?: return
+        if (channel?.isOpen != true) return
         scope.launch { runCatching { session.sendState() } }
     }
 

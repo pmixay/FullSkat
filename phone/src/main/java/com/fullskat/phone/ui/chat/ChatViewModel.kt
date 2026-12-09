@@ -93,13 +93,13 @@ class ChatViewModel(private val app: PhoneContainer, val dialogId: String) : Vie
         }
     }
 
-    /** Sends a question that never reached the server again (its images are already uploaded). */
+    /**
+     * Sends a question marked not sent again (its images are already uploaded), under the same ids: if the first
+     * attempt reached the server after all, this shows that answer rather than asking twice.
+     */
     fun retry(m: MessageEntity) {
         if (app.turns.busy(dialogId)) return
-        viewModelScope.launch {
-            core.chat.discardFailed(m.id)
-            app.turns.send(dialogId, Draft(m.content, uploaded = m.attachmentList))
-        }
+        app.turns.send(dialogId, Draft(m.content, uploaded = m.attachmentList, retryOf = m.id))
     }
 
     fun dismissError() = app.turns.dismiss(dialogId)

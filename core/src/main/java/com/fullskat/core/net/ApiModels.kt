@@ -8,6 +8,9 @@ sealed class ApiException(message: String) : Exception(message) {
     class Unauthorized(message: String) : ApiException(message)
     class WrongPasscode : ApiException("invalid_passcode")
 
+    /** A linking code that is wrong, expired, already used or not 8 digits. */
+    class WrongCode : ApiException("invalid_code")
+
     /** Only the server's owner may do this. */
     class Forbidden(message: String) : ApiException(message)
     class Locked(val retryAfterSec: Int) : ApiException("locked")
@@ -21,6 +24,9 @@ sealed class ApiException(message: String) : Exception(message) {
     /** [code] is the server's error code, e.g. "upstream_quota"; empty when it sent none. */
     class Server(val status: Int, message: String, val code: String = "", val retryAfterSec: Int = 0) : ApiException(message)
 }
+
+/** A linking code ("12345678") and how many seconds it stays valid. */
+data class LinkCode(val code: String, val expiresInSec: Int)
 
 data class User(val id: String, val name: String, val createdAt: Long = 0)
 
@@ -124,6 +130,8 @@ data class Prefs(
     val effort: String? = null,
     val webSearch: Boolean? = null,
     val figures: Boolean? = null,
+    /** Brief answers: the server asks the model to keep its answers brief. */
+    val brief: Boolean? = null,
 )
 
 data class AttachmentRef(val id: String, val mime: String = "image/jpeg", val width: Int = 0, val height: Int = 0)
@@ -178,6 +186,9 @@ data class ChatRequest(
 )
 
 sealed interface ChatEvent {
+    /** The server answered the request: it has saved the question before any of the answer streams. */
+    data object Accepted : ChatEvent
+
     data class Delta(val text: String) : ChatEvent
     data class Thinking(val text: String) : ChatEvent
 

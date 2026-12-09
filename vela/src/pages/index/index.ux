@@ -6,22 +6,26 @@
       <image class="big-icon" src="/common/phone.png"></image>
       <text class="title">{{ $t('link.title') }}</text>
       <text class="hint">{{ problem || $t('link.hint') }}</text>
+      <text class="code" if="{{ linkProblem }}">{{ linkProblem }}</text>
     </div>
 
-    <list class="list" if="{{ linked }}">
-      <list-item type="head" class="head">
-        <text class="app-name">{{ $t('app') }}</text>
-        <div class="actions">
-          <div class="round accent act" onclick="newDialog"><image class="action-icon" src="/common/new.png"></image></div>
-          <div class="round high act" onclick="openSettings"><image class="action-icon" src="/common/settings.png"></image></div>
+    <scroll class="list" scroll-y="true" if="{{ linked }}">
+      <div class="column">
+        <div class="head">
+          <text class="app-name">{{ $t('app') }}</text>
+          <div class="actions">
+            <div class="round accent act" onclick="newDialog"><image class="action-icon" src="/common/new.png"></image></div>
+            <div class="round high act" onclick="openSettings"><image class="action-icon" src="/common/settings.png"></image></div>
+          </div>
+          <text class="one-way" if="{{ linkProblem }}">{{ $t('link.oneWay') }} ({{ linkProblem }})</text>
+          <text class="empty" if="{{ dialogs.length === 0 }}">{{ $t('list.empty') }}</text>
         </div>
-        <text class="empty" if="{{ dialogs.length === 0 }}">{{ $t('list.empty') }}</text>
-      </list-item>
-      <list-item type="dialog" class="card" for="{{ dialogs }}" onclick="open($item.id)" onlongpress="askDelete($item.id)">
-        <text class="card-title">{{ $item.title || $t('list.untitled') }}</text>
-        <text class="card-time">{{ $item.when }}</text>
-      </list-item>
-    </list>
+        <div class="card" for="{{ dialogs }}" onclick="open($item.id)" onlongpress="askDelete($item.id)">
+          <text class="card-title">{{ $item.title || $t('list.untitled') }}</text>
+          <text class="card-time">{{ $item.when }}</text>
+        </div>
+      </div>
+    </scroll>
 
     <div class="scrim" if="{{ pendingDelete }}">
       <text class="question">{{ $t('list.deleteQ') }}</text>
@@ -41,6 +45,7 @@ export default {
   private: {
     linked: false,
     problem: '',
+    linkProblem: '',
     dialogs: [],
     pendingDelete: '',
   },
@@ -76,14 +81,20 @@ export default {
 
   onMessage(m) {
     const cache = this.$app.$def.cache
-    if (m.t === 'open') {
-      this.$app.$def.link.send({ t: 'hello', v: 1 })
+    const link = this.$app.$def.link
+    if (m.t === 'link') {
+      this.linkProblem = link.problemLine()
+    } else if (m.t === 'open') {
+      link.send({ t: 'hello', v: 1 })
     } else if (m.t === 'state') {
       this.answered = true
       const was = this.linked
       this.linked = cache.linked = !!m.linked
       this.problem = m.linked ? '' : m.reason ? this.$t('link.' + m.reason) : ''
-      if (this.linked && !was) this.$app.$def.link.send({ t: 'list' })
+      if (this.linked && !was) link.send({ t: 'list' })
+      // The phone's messages arrive; whether the watch's reach it shows on the screen (`linkProblem`), with the
+      // system's own diagnosis, so a watch that can only listen says so instead of ignoring taps.
+      if (link.status().sent === 0) link.diagnose(() => (this.linkProblem = link.problemLine()))
     } else if (m.t === 'dialogs') {
       // At most 20 short titles: the phone trims them, the watch keeps nothing else.
       cache.dialogs = m.items || []
@@ -162,8 +173,21 @@ export default {
 .list {
   width: 100%;
   height: 100%;
+  /* Containers lay out as rows by default: as a row, the scroll would stretch its column to its own height and
+     have nothing to scroll. */
+  flex-direction: column;
+}
+/* The one child of the scroll: the rows top to bottom, each as wide as the screen (minus its margins). The column
+   and its rows keep their natural height (flex-shrink 0): Vela lays out with Yoga, where everything shrinks to fit
+   by default, which squeezed the rows into the screen's height instead of letting the column scroll. */
+.column {
+  width: 100%;
+  flex-direction: column;
+  align-items: stretch;
+  flex-shrink: 0;
 }
 .head {
+  flex-shrink: 0;
   flex-direction: column;
   align-items: center;
   padding-top: 28px;
@@ -185,6 +209,18 @@ export default {
   width: 48px;
   height: 48px;
 }
+.code {
+  font-size: 20px;
+  color: #8a857c;
+  margin-top: 10px;
+}
+.one-way {
+  font-size: 22px;
+  line-height: 30px;
+  color: #ffb4ab;
+  margin: 0 48px 8px 48px;
+  text-align: center;
+}
 .empty {
   font-size: 26px;
   color: #b8b3aa;
@@ -192,6 +228,7 @@ export default {
   text-align: center;
 }
 .card {
+  flex-shrink: 0;
   flex-direction: column;
   margin: 4px 24px;
   padding: 18px 26px;

@@ -48,6 +48,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Switch
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,7 +69,7 @@ import com.fullskat.phone.ui.SectionHeader
 fun SettingsScreen(
     vm: SettingsViewModel,
     onBack: () -> Unit,
-    onLinkWatch: () -> Unit,
+    onLinkDevice: () -> Unit,
     onDevices: () -> Unit,
     onInstallWatch: () -> Unit,
     onCodexAccounts: () -> Unit = {},
@@ -113,6 +115,16 @@ fun SettingsScreen(
                     onClick = { choosingEffort = true },
                 )
             }
+            item {
+                val brief = s.prefs.brief == true
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.settings_brief)) },
+                    supportingContent = { Text(stringResource(R.string.settings_brief_desc)) },
+                    trailingContent = { Switch(checked = brief, onCheckedChange = null) },
+                    colors = listColors(),
+                    modifier = Modifier.toggleable(value = brief, role = Role.Switch, onValueChange = vm::setBrief),
+                )
+            }
 
             item { SectionHeader(stringResource(R.string.settings_devices)) }
             item {
@@ -127,12 +139,22 @@ fun SettingsScreen(
             }
             item {
                 ListItem(
-                    leadingContent = { RowIcon(painterResource(R.drawable.ic_watch)) },
-                    headlineContent = { Text(stringResource(R.string.link_watch)) },
-                    supportingContent = { Text(stringResource(R.string.link_watch_desc)) },
+                    leadingContent = { RowIcon(painterResource(R.drawable.ic_link_device)) },
+                    headlineContent = { Text(stringResource(R.string.link_device)) },
+                    supportingContent = {
+                        val xiaomi by vm.xiaomiStatus.collectAsStateWithLifecycle()
+                        val name = vm.xiaomiWatch
+                        Text(
+                            when {
+                                name == null -> stringResource(R.string.link_device_desc)
+                                xiaomi.working && vm.xiaomiLinked -> stringResource(R.string.link_device_xiaomi_working, name)
+                                else -> stringResource(R.string.link_device_xiaomi_not_ready, name)
+                            },
+                        )
+                    },
                     trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Ember.label) },
                     colors = listColors(),
-                    modifier = Modifier.clickable(onClick = onLinkWatch),
+                    modifier = Modifier.clickable(onClick = onLinkDevice),
                 )
             }
             item {
@@ -145,6 +167,9 @@ fun SettingsScreen(
                     modifier = Modifier.clickable(onClick = onDevices),
                 )
             }
+
+            item { SectionHeader(stringResource(R.string.speech_section)) }
+            item { SpeechModelRow(vm) }
 
             if (s.owner) {
                 // Only the account that set the server up manages it: its Codex LB accounts and the AI gateway.

@@ -28,6 +28,18 @@ test('every $t key used by a page exists', () => {
   }
 })
 
+test('the link hint names the phone screens as the phone app labels them', () => {
+  const phone = (dir) => {
+    const xml = fs.readFileSync(path.join(root, '..', '..', 'phone', 'src', 'main', 'res', dir, 'strings.xml'), 'utf8')
+    const get = (name) => xml.match(new RegExp(`<string name="${name}">([^<]*)</string>`))[1]
+    return ['settings', 'link_device', 'link_xiaomi'].map(get)
+  }
+  for (const [file, dir] of [['en', 'values'], ['defaults', 'values'], ['ru', 'values-ru']]) {
+    const hint = json(`i18n/${file}.json`).link.hint
+    assert.ok(hint.includes(phone(dir).join(' → ')), `${file}: ${hint}`)
+  }
+})
+
 test('the router points at existing pages and images', () => {
   const manifest = json('manifest.json')
   for (const p of Object.keys(manifest.router.pages)) {

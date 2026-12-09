@@ -12,8 +12,10 @@ FullSkat is installed (HTTPS only; a path is dropped), or installs one on a VDS 
 self-signed certificate is shown as its SHA-256 fingerprint (of the DER certificate) and, once trusted,
 pinned: the app accepts that certificate and no other. The watch gets the address and pin from the phone.
 
-Speech is recognised on the device, the watch and the phone with the same on-device model (`core`'s
-`LocalSpeech`); no audio is ever sent to the server.
+Speech is recognised on the devices, never on the server: the watch with its own small model (`LocalSpeech`), the
+phone with GigaAM-v4 (`GigaAmSpeech`, downloaded in the app from the GitHub release CI publishes, see `tools/gigaam`).
+With Better transcription the watch streams its microphone to the phone over the Wear OS data layer (`SpeechLink`);
+no audio is ever sent to the server.
 
 ## Conventions
 
@@ -61,9 +63,42 @@ A **user** is a person; each has their own dialogs, images and preferences. A **
 `User` = `{"id": "u_...", "name": "u-3f9c…", "created_at": ms}`;
 `Device` = `{"id": "<device_id>", "kind": "phone", "name": "Pixel 9", "created_at": ms, "last_seen": ms, "current": true}`.
 
+### Linking code (any device)
+
+Instead of the passcode, a device can join an account that already exists: a signed-in device (the phone's
+Settings → Link a device) shows a linking code, and the new device enters the server's address and that code at
+sign-in. It gets its own token on the same account, so the dialogs, messages and preferences sync to it.
+
+`POST /v1/link-codes` (authenticated, empty body) → `201 {"code": "48207316", "expires_in": 600}`.
+
+* 8 digits, valid for 10 minutes and for one use. A new code from the same device replaces its earlier one;
+  unlinking the device that made it voids it. Codes live in the server's memory only (a restart forgets them,
+  only their SHA-256 is kept). Limit per user: 10 per minute.
+
+`POST /v1/link-codes/redeem` (no token)
+`{"code": "4820 7316", "device_id": "uuid", "device_name": "Pixel Tablet", "device_kind": "phone"}` →
+`201` (`200` when the device was known) with the same body as sign-up: `{"token": "...", "first_setup": false,
+"owner": false, "server_name": "...", "user": User, "device": Device, ...model info}`.
+
+* Spaces and dashes in `code` are ignored; anything but 8 digits is `400 invalid_code_format`. A wrong, used or
+  expired code is `401 invalid_code`. The device that made the code cannot redeem it (`400 invalid_request`).
+* `device_kind` `phone` (default), `watch` or `other`. A known device moves to the code's account with a new
+  token (its old token and event stream end, as with `POST /v1/devices`).
+* The passcode's per-IP limits apply (shared with `POST /v1/register`): 5 attempts per minute, and 10
+  consecutive wrong codes lock the IP for 15 minutes (`429 locked`).
+
+A watch redeems a code too (Enter code on its setup screen, `device_kind` `watch`): it first checks the typed
+address with `GET /healthz`, and for a certificate no CA signed it shows the first 96 bits of the certificate's
+SHA-256 ("3B44 D3F0 9AF3 / 619E 5A36 EFA8"), which the phone's Link a device screen shows as well, and pins it once
+trusted.
+
+The phone app's Link a device screen makes a code as it opens and watches `GET /v1/devices` every 3 s for a
+device that was not there before (the one that used it); Wear OS watches nearby are found at the same time
+without a code (below).
+
 ### Adding a watch (phone)
 
-A watch joins an account through the phone; there is no code. The signed-in phone asks the server for the
+A watch joins an account through the phone without a code. The signed-in phone asks the server for the
 watch's token and hands it over itself:
 
 `POST /v1/devices` `{"device_id": "uuid", "device_name": "Galaxy Watch7", "device_kind": "watch"}` →
@@ -80,10 +115,13 @@ old one stops working at once and its event stream gets `revoked`).
 and one signing key, which the data layer requires). The phone app declares the capability `fullskat_phone`,
 the watch app `fullskat_watch`. Payloads are UTF-8 JSON:
 
-1. The phone starts; the watch only waits. While Link a watch is open the phone sends `/fullskat/link-offer`
+1. The phone starts; the watch only waits. While Link a device is open the phone sends `/fullskat/link-offer`
    (empty) every 4 s to the reachable `fullskat_watch` nodes, or to every connected node when none advertises
    the capability, and stops as soon as a watch asks. The watch asks once per offer burst (30 s).
-2. The watch sends `/fullskat/link-request` `{"device_id": "...", "device_name": "..."}` to the phone.
+2. The watch sends `/fullskat/link-request` `{"device_id": "...", "device_name": "...", "signed_in": false}` to
+   the phone. A linked watch ignores offers (to move it to another account, unlink it first). Requests without
+   `signed_in` come from older watch builds, which asked while linked too: the phone skips those whose
+   `device_id` is already among its account's devices, so it neither replaces their token nor announces a link.
 3. The phone calls `POST /v1/devices` and answers `/fullskat/link`
    `{"url": "https://host:8443", "pin": "<sha-256 hex, only for a pinned server>", "token": "...",
    "server_name": "...", "user": User, "device": Device, "info": {...model info}}`, or
@@ -108,13 +146,14 @@ the watch app `fullskat_watch`. Payloads are UTF-8 JSON:
 ## Preferences
 
 Per user, shared by all their devices: `{"model": "claude-haiku-5-5" | null, "effort": "high" | null,
-"web_search": true, "figures": true}`. `null` (or a missing key) means the server default.
+"web_search": true, "figures": true, "brief": true}`. `null` (or a missing key) means the server default.
+`brief` (the apps' "Brief answers" switch, default off) adds "Keep your answers brief." to the system prompt.
 
 * `GET /v1/prefs` → `{"prefs": {...}, "updated_at": ms}` (every key present; all `null` with `updated_at: 0`
   before the first change).
 * `PUT /v1/prefs` with any subset of the keys → the merged `{"prefs": {...}, "updated_at": ms}`. Unknown keys
   are ignored; invalid values are `400 invalid_request` (`model` must be one the server is configured to
-  offer, `effort` one of the levels, `web_search` / `figures` booleans; `null` resets a key). Changing prefs
+  offer, `effort` one of the levels, `web_search` / `figures` / `brief` booleans; `null` resets a key). Changing prefs
   counts as a change for [sync](#sync) and [events](#live-events); a PUT that changes nothing does not.
 
 Settings that belong to one device (vibration, the watch's tile) stay on that device.
@@ -254,7 +293,7 @@ Images a user attaches to a message (from the gallery or the camera).
 * Repeating a request with the same `answer_id` (a retry after a lost connection) asks the model nothing: the
   stream joins the running answer from its start, or, when it already ended, sends just its `done` (with
   zero `usage`) or `error`.
-* `model`, `effort`, `web_search`, `figures` are optional: absent or `null` means the user's
+* `model`, `effort`, `web_search`, `figures`, `brief` are optional: absent or `null` means the user's
   [preferences](#preferences), then the server defaults. `web_search` and `figures` follow the server's
   master switches (`WEB_SEARCH`, `FIGURES`): a request can turn them off, never on. `effort` is one of
   `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`; a level the model lacks is moved to the
@@ -271,6 +310,11 @@ Images a user attaches to a message (from the gallery or the camera).
   nothing (`204`); an unknown message is `404 not_found`.
 * If the answer is deleted while it streams (its message or dialog), it stops and the stream ends with a
   `done` whose `message` is the tombstone.
+* The response starts with an SSE comment (`: accepted`) and repeats one (`: keep-alive`) after every 25 s
+  without an event, while the model thinks or searches; clients ignore comments. A `200` therefore means the
+  question is saved: the apps mark a question "not sent" only when the request got no response at all (and
+  never over a copy of it that sync already brought), and send it again under the same `message.id` and
+  `answer_id` (derived from the message id), so a question that did arrive is not asked twice.
 * Response events:
   * `event: thinking` `data: {"text": "partial piece"}` (many): the model's reasoning summary, before or
     between `delta`s; absent when the model sent none or the server has `SHOW_THINKING=false`.

@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.wear.compose.material3.CircularProgressIndicator
+import androidx.wear.compose.material3.FilledTonalButton
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
@@ -31,12 +32,13 @@ import com.fullskat.watch.ui.theme.Tokens
 import kotlinx.coroutines.delay
 
 /**
- * The watch's only setup: it waits for the phone. On the phone, Settings → Link a watch searches for the watch over
- * the Wear OS data layer (Bluetooth, or Wi-Fi and the cloud) and sends the server and a session for this watch. No
- * code and nothing to tap here; afterwards the watch works on its own.
+ * The watch's setup, two ways at once. It waits for the phone: on the phone, Settings → Link a device searches for
+ * the watch over the Wear OS data layer (Bluetooth, or Wi-Fi and the cloud) and sends the server and a session for
+ * this watch, with nothing to tap here. Or "Enter code" ([CodeLinkScreen]): the server's address and the linking code
+ * that screen shows, for a watch the phone cannot reach. Afterwards the watch works on its own.
  */
 @Composable
-fun LinkScreen(vm: AppViewModel, onLinked: () -> Unit) {
+fun LinkScreen(vm: AppViewModel, onLinked: () -> Unit, onEnterCode: () -> Unit) {
     val state by vm.link.collectAsStateWithLifecycle()
     LaunchedEffect(state) {
         if (state == PhoneLinkState.Linked) {
@@ -44,11 +46,11 @@ fun LinkScreen(vm: AppViewModel, onLinked: () -> Unit) {
             onLinked()
         }
     }
-    LinkContent(state)
+    LinkContent(state, onEnterCode)
 }
 
 @Composable
-fun LinkContent(state: PhoneLinkState) {
+fun LinkContent(state: PhoneLinkState, onEnterCode: () -> Unit = {}) {
     ScreenScaffold(timeText = {}) {
         Box(Modifier.fillMaxSize().background(Tokens.background), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 28.dp)) {
@@ -92,6 +94,12 @@ fun LinkContent(state: PhoneLinkState) {
                         lineHeight = 14.sp,
                         textAlign = TextAlign.Center,
                     )
+                    if (state != PhoneLinkState.Linking) {
+                        Spacer(Modifier.height(8.dp))
+                        FilledTonalButton(onClick = onEnterCode, modifier = Modifier.height(34.dp)) {
+                            Text(stringResource(R.string.link_enter_code), fontSize = 12.sp)
+                        }
+                    }
                 }
             }
         }

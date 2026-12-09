@@ -3,25 +3,27 @@
        effort, vibration, unlink, version. Web search and drawings are always on, as in the main apps. Values live on the phone, which applies them to
        this watch's requests; every change goes straight to it. -->
   <stack class="page">
-    <list class="list">
-      <list-item type="head" class="head"><text class="header">{{ $t('settings.title') }}</text></list-item>
-      <list-item type="row" class="row" onclick="pick('model')">
-        <text class="label">{{ $t('settings.model') }}</text>
-        <text class="value">{{ modelName }}</text>
-      </list-item>
-      <list-item type="row" class="row" onclick="pick('effort')" if="{{ efforts.length > 0 }}">
-        <text class="label">{{ $t('settings.effort') }}</text>
-        <text class="value">{{ effortName }}</text>
-      </list-item>
-      <list-item type="toggle" class="row toggle-row" onclick="flip('haptics')">
-        <text class="label grow">{{ $t('settings.haptics') }}</text>
-        <div class="switch {{ haptics ? 'on' : '' }}"><div class="knob {{ haptics ? 'knob-on' : '' }}"></div></div>
-      </list-item>
-      <list-item type="row" class="row danger-row" onclick="askUnlink">
-        <text class="danger">{{ $t('settings.unlink') }}</text>
-      </list-item>
-      <list-item type="foot" class="foot"><text class="version">{{ $t('settings.version', { v: version }) }}</text></list-item>
-    </list>
+    <scroll class="list" scroll-y="true">
+      <div class="column">
+        <div class="head"><text class="header">{{ $t('settings.title') }}</text></div>
+        <div class="row" onclick="pick('model')">
+          <text class="label">{{ $t('settings.model') }}</text>
+          <text class="value">{{ modelName }}</text>
+        </div>
+        <div class="row" onclick="pick('effort')" if="{{ efforts.length > 0 }}">
+          <text class="label">{{ $t('settings.effort') }}</text>
+          <text class="value">{{ effortName }}</text>
+        </div>
+        <div class="row toggle-row" onclick="flip('haptics')">
+          <text class="label grow">{{ $t('settings.haptics') }}</text>
+          <div class="switch {{ haptics ? 'on' : '' }}"><div class="knob {{ haptics ? 'knob-on' : '' }}"></div></div>
+        </div>
+        <div class="row danger-row" onclick="askUnlink">
+          <text class="danger">{{ $t('settings.unlink') }}</text>
+        </div>
+        <div class="foot"><text class="version">{{ $t('settings.version', { v: version }) }}</text></div>
+      </div>
+    </scroll>
 
     <div class="scrim" if="{{ confirm }}">
       <text class="question">{{ $t('settings.unlinkQ') }}</text>
@@ -115,8 +117,21 @@ export default {
 .list {
   width: 100%;
   height: 100%;
+  /* Containers lay out as rows by default: as a row, the scroll would stretch its column to its own height and
+     have nothing to scroll. */
+  flex-direction: column;
+}
+/* The one child of the scroll: the rows top to bottom, each as wide as the screen (minus its margins). The column
+   and its rows keep their natural height (flex-shrink 0): Vela lays out with Yoga, where everything shrinks to fit
+   by default, which squeezed the rows into the screen's height instead of letting the column scroll. */
+.column {
+  width: 100%;
+  flex-direction: column;
+  align-items: stretch;
+  flex-shrink: 0;
 }
 .head {
+  flex-shrink: 0;
   justify-content: center;
   padding: 30px 0 12px 0;
 }
@@ -126,6 +141,7 @@ export default {
   font-weight: bold;
 }
 .row {
+  flex-shrink: 0;
   flex-direction: column;
   margin: 4px 24px;
   padding: 18px 26px;
@@ -178,6 +194,7 @@ export default {
   color: #ffb4ab;
 }
 .foot {
+  flex-shrink: 0;
   justify-content: center;
   padding: 16px 0 60px 0;
 }

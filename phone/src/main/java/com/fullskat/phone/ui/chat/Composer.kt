@@ -68,13 +68,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.max
 
-/** What the round button at the end of the composer does right now. */
-enum class ComposerAction { MIC, LISTENING, SEND, STOP }
+/** What the send button does right now: send the draft, or stop the answer that is arriving. */
+enum class ComposerAction { SEND, STOP }
+
+/** The mic button: ready, recording (it is the stop button, its halo follows the voice), or recognising the recording. */
+enum class MicState { IDLE, RECORDING, RECOGNISING }
 
 /**
- * The bottom bar of a chat: picked images as chips, a multi-line field, the attach menu (gallery, camera) and one
- * round button that is the mic, the send button or the stop button depending on the state. While images upload,
- * they show here with their progress and the field is locked.
+ * The bottom bar of a chat: picked images as chips, a multi-line field, the attach menu (gallery, camera), the send
+ * button (the stop button while an answer arrives) and, right of it, the mic button. While images upload they show here
+ * with their progress, and while dictating, the field is locked until the recording is recognised.
  */
 @Composable
 fun Composer(
@@ -84,11 +87,14 @@ fun Composer(
     onRemoveImage: (Uri) -> Unit,
     uploading: Turn.Uploading?,
     action: ComposerAction,
+    canSend: Boolean,
+    mic: MicState,
     level: Float,
     canAttach: Boolean,
     onGallery: () -> Unit,
     onCamera: () -> Unit,
     onAction: () -> Unit,
+    onMic: () -> Unit,
     modifier: Modifier = Modifier,
     banner: @Composable () -> Unit = {},
 ) {
@@ -124,6 +130,14 @@ fun Composer(
                 }
             }
         }
+        if (mic != MicState.IDLE) {
+            Text(
+                stringResource(if (mic == MicState.RECORDING) R.string.listening_tap_stop else R.string.recognising),
+                style = MaterialTheme.typography.labelMedium,
+                color = Ember.label,
+                modifier = Modifier.padding(start = 16.dp, top = 8.dp),
+            )
+        }
         if (uploading != null) {
             Text(
                 stringResource(R.string.uploading_images, uploading.done + 1, uploading.draft.images.size),
@@ -141,8 +155,18 @@ fun Composer(
                 // while images upload, the text on its way stays in view (locked)
                 value = uploading?.let { TextFieldValue(it.draft.text) } ?: input,
                 onValueChange = onInput,
-                enabled = uploading == null,
-                placeholder = { Text(stringResource(if (action == ComposerAction.LISTENING) R.string.listening else R.string.message_hint)) },
+                enabled = uploading == null && mic == MicState.IDLE,
+                placeholder = {
+                    Text(
+                        stringResource(
+                            when (mic) {
+                                MicState.IDLE -> R.string.message_hint
+                                MicState.RECORDING -> R.string.listening
+                                MicState.RECOGNISING -> R.string.recognising
+                            },
+                        ),
+                    )
+                },
                 maxLines = 6,
                 shape = RoundedCornerShape(24.dp),
                 colors = TextFieldDefaults.colors(
@@ -157,7 +181,8 @@ fun Composer(
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 modifier = Modifier.weight(1f).heightIn(min = 52.dp),
             )
-            ActionButton(action, level, onAction, Modifier.padding(start = 6.dp))
+            SendButton(action, enabled = action == ComposerAction.STOP || (canSend && mic == MicState.IDLE), onAction, Modifier.padding(start = 6.dp))
+            MicButton(mic, level, enabled = uploading == null, onMic, Modifier.padding(start = 2.dp))
         }
     }
 }
@@ -185,32 +210,53 @@ private fun AttachButton(enabled: Boolean, onGallery: () -> Unit, onCamera: () -
 }
 
 @Composable
-private fun ActionButton(action: ComposerAction, level: Float, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val ring by animateFloatAsState(if (action == ComposerAction.LISTENING) level else 0f, tween(90), label = "level")
+private fun SendButton(action: ComposerAction, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val stop = action == ComposerAction.STOP
+    FilledIconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.padding(bottom = 2.dp).size(48.dp),
+        colors = IconButtonDefaults.filledIconButtonColors(
+            containerColor = if (stop) Ember.surfaceHigh else Ember.accent,
+            contentColor = if (stop) Ember.accent else Ember.onAccent,
+            disabledContainerColor = Ember.surfaceHigh,
+            disabledContentColor = Ember.label,
+        ),
+    ) {
+        if (stop) Icon(painterResource(R.drawable.ic_stop), contentDescription = stringResource(R.string.stop))
+        else Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.send))
+    }
+}
+
+@Composable
+private fun MicButton(mic: MicState, level: Float, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val recording = mic == MicState.RECORDING
+    val ring by animateFloatAsState(if (recording) level else 0f, tween(90), label = "level")
     val accent = Ember.accent
     Box(
         modifier
             .size(52.dp)
             .drawBehind {
-                // While listening a halo around the button follows the voice.
-                if (action == ComposerAction.LISTENING) drawCircle(accent.copy(alpha = 0.18f + 0.3f * ring), radius = size.minDimension / 2f * (0.9f + 0.25f * ring))
+                // While recording a halo around the button follows the voice.
+                if (recording) drawCircle(accent.copy(alpha = 0.18f + 0.3f * ring), radius = size.minDimension / 2f * (0.9f + 0.25f * ring))
             },
         contentAlignment = Alignment.Center,
     ) {
-        val stop = action == ComposerAction.STOP
         FilledIconButton(
             onClick = onClick,
+            enabled = enabled && mic != MicState.RECOGNISING,
             modifier = Modifier.size(48.dp),
             colors = IconButtonDefaults.filledIconButtonColors(
-                containerColor = if (stop) Ember.surfaceHigh else Ember.accent,
-                contentColor = if (stop) Ember.accent else Ember.onAccent,
+                containerColor = if (recording) Ember.accent else Ember.surfaceHigh,
+                contentColor = if (recording) Ember.onAccent else Ember.accent,
+                disabledContainerColor = Ember.surfaceHigh,
+                disabledContentColor = Ember.label,
             ),
         ) {
-            when (action) {
-                ComposerAction.MIC -> Icon(painterResource(R.drawable.ic_mic), contentDescription = stringResource(R.string.mic))
-                ComposerAction.LISTENING -> Icon(painterResource(R.drawable.ic_mic), contentDescription = stringResource(R.string.mic_stop))
-                ComposerAction.SEND -> Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.send))
-                ComposerAction.STOP -> Icon(painterResource(R.drawable.ic_stop), contentDescription = stringResource(R.string.stop))
+            when (mic) {
+                MicState.IDLE -> Icon(painterResource(R.drawable.ic_mic), contentDescription = stringResource(R.string.mic))
+                MicState.RECORDING -> Icon(painterResource(R.drawable.ic_stop), contentDescription = stringResource(R.string.mic_stop))
+                MicState.RECOGNISING -> CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp, color = Ember.accent)
             }
         }
     }

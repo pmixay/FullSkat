@@ -20,7 +20,7 @@
     <string name="copy">Copy</string>
     <string name="copied">Copied</string>
     <string name="time_now">now</string>
-    <string name="offline">Offline · showing saved dialogs</string>
+    <string name="offline">Offline, showing saved dialogs</string>
 
     <!-- Onboarding -->
     <string name="onboarding_intro">Chat with AI models by text, voice and photos. Your dialogs follow you to your watch.</string>
@@ -34,6 +34,13 @@
     <string name="onboarding_offline">Server unreachable. Check your connection.</string>
     <string name="onboarding_server_error">Server error: %1$s</string>
     <string name="onboarding_first_done">You are the first here: your passcode is now the server passcode.</string>
+    <string name="onboarding_mode_passcode">Passcode</string>
+    <string name="onboarding_mode_code">Linking code</string>
+    <string name="onboarding_link_code">Linking code</string>
+    <string name="onboarding_link_code_hint">8 digits, from Settings → Link a device on a signed-in device</string>
+    <string name="onboarding_join">Link</string>
+    <string name="onboarding_code_note">A linking code adds this device to an account you already have: your dialogs, settings and models appear here, and both devices stay in sync.</string>
+    <string name="onboarding_wrong_code">Wrong or expired linking code. Make a new one on the other device.</string>
 
     <!-- Dialogs -->
     <string name="settings">Settings</string>
@@ -52,6 +59,8 @@
     <string name="empty_dialog">Ask anything: type, dictate or attach a photo.</string>
     <string name="message_hint">Message</string>
     <string name="listening">Listening…</string>
+    <string name="listening_tap_stop">Listening… Tap stop when you are done.</string>
+    <string name="recognising">Recognising…</string>
     <string name="mic">Dictate</string>
     <string name="mic_stop">Stop dictation</string>
     <string name="send">Send</string>
@@ -65,7 +74,7 @@
     <string name="image_unavailable">The image is not available</string>
     <string name="uploading_images">Uploading image %1$d of %2$d…</string>
     <string name="sending">Sending…</string>
-    <string name="not_sent">Not sent · tap to retry</string>
+    <string name="not_sent">Not sent, tap to retry</string>
     <string name="answer_failed">The answer failed</string>
     <string name="answer_failed_why">The answer failed: %1$s</string>
     <string name="thinking_title">Thinking</string>
@@ -93,6 +102,25 @@
     <string name="err_nothing_heard">Nothing heard</string>
     <string name="err_speech">Speech recognition failed</string>
     <string name="err_speech_unavailable">The speech model failed to load</string>
+    <string name="err_no_speech_model">Voice input needs the speech model (GigaAM-v4), downloaded once</string>
+    <string name="speech_download">Download</string>
+    <string name="speech_downloading_note">Downloading the speech model: Settings → Speech recognition shows how far</string>
+    <string name="speech_section">Speech recognition</string>
+    <string name="speech_model">GigaAM-v4</string>
+    <string name="speech_model_absent">Not downloaded. Russian and English, with punctuation, on this phone; your watch can use it too</string>
+    <string name="speech_model_absent_size">Not downloaded (%1$s). Russian and English, with punctuation, on this phone; your watch can use it too</string>
+    <string name="speech_model_downloading">Downloading: %1$s of %2$s</string>
+    <string name="speech_model_ready">Ready, %1$s. Recognises on this phone; no audio leaves it</string>
+    <string name="speech_model_failed_network">Download stopped (no connection). Retry continues where it stopped</string>
+    <string name="speech_model_failed_missing">The model is not published yet. Try again later</string>
+    <string name="speech_model_failed_space">Not enough free storage (%1$s needed)</string>
+    <string name="speech_model_failed_corrupt">A file arrived damaged. Retry</string>
+    <string name="speech_cancel">Cancel</string>
+    <string name="speech_retry">Retry</string>
+    <string name="speech_delete">Delete</string>
+    <string name="speech_delete_q">Delete the speech model?</string>
+    <string name="speech_delete_desc">Voice input on the phone and Better transcription on the watch stop working until you download it again.</string>
+    <string name="lite_no_speech_model">Download the speech model on the phone: FullSkat → Settings → Speech recognition</string>
     <string name="err_no_camera">No camera app</string>
     <string name="err_rename">Couldn\'t rename. Check your connection.</string>
     <string name="err_unlink">Couldn\'t unlink the device. Check your connection.</string>
@@ -115,10 +143,12 @@
     <string name="settings_assistant">Assistant</string>
     <string name="settings_model">Model</string>
     <string name="settings_effort">Thinking effort</string>
+    <string name="settings_brief">Brief answers</string>
+    <string name="settings_brief_desc">Asks the model to keep its answers brief</string>
     <string name="settings_shared_note">These settings are shared with your watch.</string>
     <string name="settings_devices">Devices</string>
     <string name="settings_about">About</string>
-    <string name="settings_server_version">%1$s · version %2$s</string>
+    <string name="settings_server_version">%1$s, version %2$s</string>
     <string name="effort_default">Default</string>
     <string name="effort_fixed">Not adjustable for this model</string>
     <string name="effort_none">None</string>
@@ -131,7 +161,7 @@
     <string name="usage_left">%1$d%% left</string>
     <string name="usage_show_limits">Show limits</string>
     <string name="usage_hide_limits">Hide limits</string>
-    <string name="usage_window_resets">%1$s · resets in %2$s</string>
+    <string name="usage_window_resets">%1$s, resets in %2$s</string>
     <string name="usage_window_week">Week</string>
     <string name="usage_window_day">Day</string>
     <string name="usage_window_month">Month</string>
@@ -141,27 +171,54 @@
 
     <!-- Link a watch -->
     <string name="link_watch">Link a watch</string>
-    <string name="link_watch_desc">Over Bluetooth or Wi-Fi, no code</string>
-    <string name="link_searching">Looking for your watch</string>
-    <string name="link_searching_body">Keep the watch near this phone (or on Wi-Fi) with FullSkat installed. It waits for this phone; nothing to tap there.</string>
+    <string name="link_device">Link a device</string>
+    <string name="link_device_desc">With a code, or a watch nearby over Bluetooth</string>
+    <string name="link_code_title">With a linking code</string>
+    <string name="link_code_certificate">Certificate (the new device shows the same)</string>
+    <string name="link_code_expired">The code has expired.</string>
+    <string name="link_wear">Wear OS</string>
+    <string name="link_xiaomi">Xiaomi or Redmi watch</string>
+    <string name="link_xiaomi_setup">Set up</string>
+    <string name="link_xiaomi_hide">Hide setup</string>
+    <string name="link_xiaomi_details">Setup and details</string>
+    <string name="link_code_server">Server: %1$s</string>
+    <string name="xm_status_working">Working</string>
+    <string name="xm_status_not_ready">Not ready</string>
+    <string name="xm_row_connection">Bluetooth</string>
+    <string name="xm_row_connected">Connected</string>
+    <string name="xm_row_battery">battery %1$d%%</string>
+    <string name="xm_row_app">FullSkat Lite</string>
+    <string name="xm_row_not_installed">Not installed</string>
+    <string name="xm_row_unknown">Waiting for the connection</string>
+    <string name="xm_row_talk">Watch app</string>
+    <string name="xm_row_heard">Answered at %1$s</string>
+    <string name="xm_row_open_app">Open FullSkat Lite on the watch</string>
+    <string name="xm_row_after_install">After FullSkat Lite is installed</string>
+    <string name="xm_row_account">Account</string>
+    <string name="xm_row_not_linked">Not linked</string>
+    <string name="xm_row_sign_in">Sign in on this phone first</string>
+    <string name="link_device_xiaomi_working">%1$s works</string>
+    <string name="link_device_xiaomi_not_ready">%1$s: not ready</string>
+    <string name="link_code_new">New code</string>
+    <string name="link_code_failed">Couldn\'t make a code: %1$s</string>
+    <string name="link_watch_section">Watch nearby</string>
+    <string name="link_joined_body">The device now uses your account: your dialogs and settings are on it.</string>
+    <string name="link_searching">Looking for a Wear OS watch</string>
     <string name="link_waiting">Linking %1$s</string>
-    <string name="link_waiting_body">The watch answered: sending it your account.</string>
     <string name="link_your_watch">your watch</string>
-    <string name="link_no_watch">No watch found</string>
-    <string name="link_no_watch_body">No watch is connected to this phone right now. Still searching: pair the watch in the Wear OS or Galaxy Wearable app, keep Bluetooth on.</string>
+    <string name="link_no_watch">No Wear OS watch connected</string>
     <string name="link_failed_title">Not linked</string>
     <string name="link_failed_offline">This phone can\'t reach the server. Check the connection.</string>
     <string name="link_try_again">Try again</string>
-    <string name="link_no_wear_api">This phone has no Wear OS connection: install the watch\'s companion app (Wear OS, Pixel Watch or Galaxy Wearable) and pair the watch with it.</string>
-    <string name="link_no_answer">The watch is connected but FullSkat on it doesn\'t answer. Still searching. If this stays, install the watch app from this phone: a watch app from another build is signed with another key, and Wear OS only lets apps with the same key talk.</string>
-    <string name="link_how">After linking the watch talks to the server by itself: the phone can stay away.</string>
+    <string name="link_no_wear_api">No Wear OS companion app on this phone</string>
+    <string name="link_no_answer">FullSkat on the watch doesn\'t answer. Install it from this phone</string>
     <string name="link_failed">Couldn\'t link: %1$s</string>
     <string name="link_done_title">Linked</string>
     <string name="link_done_body">The watch now uses your account: your dialogs and settings are on it.</string>
 
     <!-- Install the watch app (over wireless debugging) -->
     <string name="iw_title">Install the watch app</string>
-    <string name="iw_row_desc">Over Wi-Fi, straight from this phone</string>
+    <string name="iw_row_desc">Wear OS watch, over Wi-Fi from this phone</string>
     <string name="iw_permission">Allow access to devices on your Wi-Fi so this phone can find and reach the watch.</string>
     <string name="iw_permission_denied">Without it this phone cannot reach the watch. Allow Nearby devices in the app\'s settings.</string>
     <string name="iw_allow">Allow</string>
@@ -186,14 +243,14 @@
     <string name="iw_connect_button">Connect</string>
     <string name="iw_connecting">Connecting to %1$s…</string>
     <string name="iw_disconnect">Use another watch</string>
-    <string name="iw_watch_system">Wear OS %1$s · Android %2$s (API %3$d)</string>
+    <string name="iw_watch_system">Wear OS %1$s, Android %2$s (API %3$d)</string>
     <string name="iw_watch_system_android">Android %1$s (API %2$d)</string>
     <string name="iw_watch_abis">Processor: %1$s</string>
     <string name="iw_watch_app">FullSkat on the watch: %1$s</string>
     <string name="iw_not_installed">not installed</string>
     <string name="iw_too_old">FullSkat needs Android %1$d or newer (Wear OS 4); this watch has API %2$d.</string>
     <string name="iw_step_install">Install</string>
-    <string name="iw_bundled">In this phone app: FullSkat %1$s · %2$s</string>
+    <string name="iw_bundled">In this phone app: FullSkat %1$s, %2$s</string>
     <string name="iw_not_bundled">The watch app is only bundled in release builds of the phone app. This is a debug build: install the watch app with adb instead.</string>
     <string name="iw_broken">The bundled watch app cannot be read. Reinstall the phone app.</string>
     <string name="iw_install_button">Install</string>
@@ -232,7 +289,7 @@
     <string name="iw_paired_summary">Paired: %1$s</string>
     <string name="iw_back_to_paired">Use a paired watch</string>
     <string name="iw_connect_waiting">Starts by itself after pairing</string>
-    <string name="iw_connected_summary">%1$s · %2$s</string>
+    <string name="iw_connected_summary">%1$s, %2$s</string>
     <string name="iw_paired_watches">Paired watches</string>
     <string name="iw_connect_searching">Looking for %1$s on the Wi-Fi…</string>
     <string name="iw_connect_searching_any">Looking for your watches on the Wi-Fi…</string>
@@ -249,7 +306,7 @@
 
     <!-- Devices -->
     <string name="devices">Devices</string>
-    <string name="devices_desc">Phones and watches signed in to your account</string>
+    <string name="devices_desc">Phones, watches and other devices signed in to your account</string>
     <string name="device_this">This phone</string>
     <string name="device_watch">Watch</string>
     <string name="device_phone">Phone</string>
@@ -294,6 +351,7 @@
     <string name="setup_step_service">Starting the service</string>
     <string name="setup_step_codex">Codex LB</string>
     <string name="setup_err_unreachable">Can\'t connect over SSH. Check the IP address and that port 22 is open.</string>
+    <string name="setup_err_connection_lost">The SSH connection broke during: %1$s. Check this phone\'s connection and try again.</string>
     <string name="setup_err_login">Wrong username or password.</string>
     <string name="setup_err_sudo">This user can\'t use sudo. Log in as root or as a user with sudo.</string>
     <string name="setup_err_failed">Failed at: %1$s</string>
@@ -383,10 +441,6 @@
     <string name="xm_notif_connecting">Connecting to %1$s…</string>
     <string name="xm_notif_connected">Connected to %1$s</string>
     <string name="xm_notif_waiting">Waiting for %1$s</string>
-    <string name="iw_platform_wear">Wear OS</string>
-    <string name="iw_platform_xiaomi">Xiaomi HyperOS</string>
-    <string name="iw_platform_hint_wear">Galaxy Watch, Pixel Watch and other Wear OS watches: the full app, installed over wireless debugging.</string>
-    <string name="iw_platform_hint_xiaomi">Redmi Watch 6 and other Xiaomi Vela watches: FullSkat Lite, installed and served over Bluetooth by this phone.</string>
     <string name="xm_permissions">FullSkat needs Bluetooth (to talk to the watch), the microphone (the watch\'s call audio carries your question) and notifications (while it serves the watch).</string>
     <string name="xm_step_watch">Watch and key</string>
     <string name="xm_watch_b1">Pair the watch with Mi Fitness as usual: that sets up Bluetooth and calls on the watch.</string>
@@ -428,7 +482,7 @@
     <string name="xm_log_notif_pairing">Pairing…</string>
     <string name="xm_log_notif_sender">Wireless debugging</string>
     <string name="xm_log_notif_me">You</string>
-    <string name="xm_log_overlay_title">FullSkat · pairing code</string>
+    <string name="xm_log_overlay_title">FullSkat, pairing code</string>
     <string name="xm_log_float_body">If FullSkat’s notification shows no text field, FullSkat can put a small code box over Settings. Allow “Display over other apps” (on Xiaomi phones also “Display pop-up windows while running in the background”).</string>
     <string name="xm_log_float_allow">Allow the floating code box</string>
     <string name="xm_log_float_on">The floating code box will appear over Settings while pairing.</string>

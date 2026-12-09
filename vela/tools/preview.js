@@ -19,8 +19,8 @@ const base = `
   * { box-sizing: border-box; margin: 0; }
   body { width: 432px; height: 514px; overflow: hidden; background: #000; font-family: 'MiSans', 'Roboto', sans-serif; }
   .screen { width: 432px; height: 514px; border-radius: 96px; overflow: hidden; position: relative; }
-  div, list-item { display: flex; flex-direction: row; }
-  list { display: flex; flex-direction: column; overflow: hidden; }
+  div { display: flex; flex-direction: row; }
+  scroll { display: flex; flex-direction: column; overflow: hidden; }
   text { display: block; }
   stack { display: block; position: relative; }
   stack > * { position: absolute; left: 0; top: 0; }
@@ -32,61 +32,61 @@ const clamp = (s) => s.replace(/lines:\s*(\d+);/g, 'display:-webkit-box;-webkit-
 
 const pages = {
   '1_dialogs': ['index', `
-    <stack class="page"><list class="list">
-      <list-item class="head"><text class="app-name">FullSkat</text>
+    <stack class="page"><scroll class="list"><div class="column">
+      <div class="head"><text class="app-name">FullSkat</text>
         <div class="actions"><div class="round accent act"><img class="action-icon" src="${img('new')}"></div>
-        <div class="round high act"><img class="action-icon" src="${img('settings')}"></div></div></list-item>
-      <list-item class="card"><text class="card-title">Как работает фотосинтез у растений в пустыне</text><text class="card-time">5 мин. назад</text></list-item>
-      <list-item class="card"><text class="card-title">Погода в Казани на выходные</text><text class="card-time">2 ч. назад</text></list-item>
-      <list-item class="card"><text class="card-title">Рецепт сырников</text><text class="card-time">вчера</text></list-item>
-    </list></stack>`],
+        <div class="round high act"><img class="action-icon" src="${img('settings')}"></div></div></div>
+      <div class="card"><text class="card-title">Как работает фотосинтез у растений в пустыне</text><text class="card-time">5 мин. назад</text></div>
+      <div class="card"><text class="card-title">Погода в Казани на выходные</text><text class="card-time">2 ч. назад</text></div>
+      <div class="card"><text class="card-title">Рецепт сырников</text><text class="card-time">вчера</text></div>
+    </div></scroll></stack>`],
   '2_link': ['index', `
     <stack class="page"><div class="center"><img class="big-icon" src="${img('phone')}">
       <text class="title">Link with your phone</text>
       <text class="hint">On the phone: FullSkat → Settings → Link a watch → Xiaomi. This watch waits.</text></div></stack>`],
   '3_chat': ['chat', `
-    <stack class="page"><list class="list">
-      <list-item class="top"></list-item>
-      <list-item class="row-user"><text class="bubble-user">What's the tallest mountain in Europe?</text></list-item>
-      <list-item class="row-bot"><div class="think-head"><text class="think-title">Thinking</text><img class="chevron" src="${img('chevron')}"></div>
-        <text class="bubble-bot">Mount Elbrus in the Caucasus, 5,642 m. If you count only the Alps, it is Mont Blanc at 4,806 m.</text></list-item>
-      <list-item class="pad"></list-item>
-    </list>
+    <stack class="page"><scroll class="list"><div class="column">
+      <div class="top"></div>
+      <div class="row-user"><text class="bubble-user">What's the tallest mountain in Europe?</text></div>
+      <div class="row-bot"><div class="think-head"><text class="think-title">Thinking</text><img class="chevron" src="${img('chevron')}"></div>
+        <text class="bubble-bot">Mount Elbrus in the Caucasus, 5,642 m. If you count only the Alps, it is Mont Blanc at 4,806 m.</text></div>
+      <div class="pad"></div>
+    </div></scroll>
     <div class="bottom"><div class="half accent"><img class="mic" src="${img('mic')}"></div></div></stack>`],
   '4_listening': ['chat', `
     <stack class="page"><div class="overlay">
       <div class="halo" style="border-width: 19px; border-color: rgba(255,179,92,0.28);"></div><div class="rim"></div>
       <text class="partial">Какая завтра погода в Москве</text><text class="send-hint">tap to send</text></div></stack>`],
   '5_answering': ['chat', `
-    <stack class="page"><list class="list">
-      <list-item class="top"></list-item>
-      <list-item class="row-user"><text class="bubble-user">Какая завтра погода в Москве?</text></list-item>
-      <list-item class="row-bot"><text class="bubble-bot">Завтра в Москве облачно, −3…−1 °C, после обеда небольшой снег. Ветер северо-западный, 4–6 м/с.</text></list-item>
-      <list-item class="pad"></list-item>
-    </list>
+    <stack class="page"><scroll class="list"><div class="column">
+      <div class="top"></div>
+      <div class="row-user"><text class="bubble-user">Какая завтра погода в Москве?</text></div>
+      <div class="row-bot"><text class="bubble-bot">Завтра в Москве облачно, −3…−1 °C, после обеда небольшой снег. Ветер северо-западный, 4–6 м/с.</text></div>
+      <div class="pad"></div>
+    </div></scroll>
     <div class="bottom"><div class="half high"><img class="stop" src="${img('stop')}"></div></div></stack>`],
   '6_limit': ['chat', `
-    <stack class="page"><list class="list"><list-item class="top"></list-item>
-      <list-item class="row-user"><text class="bubble-user">Explain quantum tunnelling</text><text class="not-sent">Not sent</text></list-item></list>
+    <stack class="page"><scroll class="list"><div class="column"><div class="top"></div>
+      <div class="row-user"><text class="bubble-user">Explain quantum tunnelling</text><text class="not-sent">Not sent</text></div></div></scroll>
     <div class="bottom"><div class="half accent"><img class="mic" src="${img('mic')}"></div></div>
     <div class="bottom"><div class="chip card"><text class="chip-title">Daily limit reached</text><text class="chip-text">Try again in 3 h</text></div></div></stack>`],
   '7_settings': ['settings', `
-    <stack class="page"><list class="list">
-      <list-item class="head"><text class="header">Settings</text></list-item>
-      <list-item class="row"><text class="label">Model</text><text class="value">Sonnet 5.5</text></list-item>
-      <list-item class="row"><text class="label">Thinking effort</text><text class="value">High</text></list-item>
-      <list-item class="row toggle-row"><text class="label grow">Vibration</text><div class="switch on"><div class="knob knob-on"></div></div></list-item>
-      <list-item class="row danger-row"><text class="danger">Unlink this watch</text></list-item>
-    </list></stack>`],
+    <stack class="page"><scroll class="list"><div class="column">
+      <div class="head"><text class="header">Settings</text></div>
+      <div class="row"><text class="label">Model</text><text class="value">Sonnet 5.5</text></div>
+      <div class="row"><text class="label">Thinking effort</text><text class="value">High</text></div>
+      <div class="row toggle-row"><text class="label grow">Vibration</text><div class="switch on"><div class="knob knob-on"></div></div></div>
+      <div class="row danger-row"><text class="danger">Unlink this watch</text></div>
+    </div></scroll></stack>`],
   '8_models': ['pick', `
-    <div class="page"><list class="list">
-      <list-item class="head"><text class="header">Model</text></list-item>
-      <list-item class="group"><text class="group-text">Claude</text></list-item>
-      <list-item class="option"><text class="option-text option-on">Sonnet 5.5</text><img class="tick" src="${img('check')}"></list-item>
-      <list-item class="option"><text class="option-text">Opus 5.5</text></list-item>
-      <list-item class="group"><text class="group-text">Kimi</text></list-item>
-      <list-item class="option"><text class="option-text">kimi-k3.1-pro</text></list-item>
-    </list></div>`],
+    <div class="page"><scroll class="list"><div class="column">
+      <div class="head"><text class="header">Model</text></div>
+      <div class="group"><text class="group-text">Claude</text></div>
+      <div class="option"><text class="option-text option-on">Sonnet 5.5</text><img class="tick" src="${img('check')}"></div>
+      <div class="option"><text class="option-text">Opus 5.5</text></div>
+      <div class="group"><text class="group-text">Kimi</text></div>
+      <div class="option"><text class="option-text">kimi-k3.1-pro</text></div>
+    </div></scroll></div>`],
 }
 
 ;(async () => {

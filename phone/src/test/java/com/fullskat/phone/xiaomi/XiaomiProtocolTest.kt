@@ -72,11 +72,12 @@ class XiaomiProtocolTest {
         val sha = "515e6fbbaae846a3945ffb938f3694ee0b8d2639".unhex()
         assertEquals(
             "08141004b2015c325a0a370a1f636f6d2e7468617467757973736572766963652e6875616d695f78647269701214515e6fbbaae846a3945ffb938f3694ee0b8d2639121f636f6d2e6170706c69636174696f6e2e77617463682e776174636864726970",
-            XiaomiCommands.rpkOpen(id, sha, "com.application.watch.watchdrip").hex(),
+            XiaomiCommands.rpkLaunch(id, sha, "com.application.watch.watchdrip").hex(),
         )
         assertEquals(
             "08141007b2013d423b0a370a1f636f6d2e7468617467757973736572766963652e6875616d695f78647269701214515e6fbbaae846a3945ffb938f3694ee0b8d26391001",
-            XiaomiCommands.rpkSessionEnd(id, sha).hex(),
+            // What an official client sends after its messages: SYNC_PHONE_APP_STATUS {app_status {basic_info, CONNECTED}}.
+            XiaomiCommands.phoneAppStatus(id, sha, XiaomiCommands.APP_CONNECTED).hex(),
         )
         val launched = Command.parse("08141006b201392a370a1f636f6d2e7468617467757973736572766963652e6875616d695f78647269701214515e6fbbaae846a3945ffb938f3694ee0b8d2639".unhex())
         assertEquals(20, launched.type)
@@ -149,5 +150,38 @@ class XiaomiProtocolTest {
         assertEquals("list", QuickAppChannel.decode("""{"t":"list"}""".toByteArray())!!.getString("t"))
         assertEquals("new", QuickAppChannel.decode("""{"data":{"m":"{\"t\":\"new\"}"}}""".toByteArray())!!.getString("t"))
         assertNull(QuickAppChannel.decode("nope".toByteArray()))
+    }
+
+    private fun rpk(subtype: Int, body: ProtoWriter.() -> Unit) =
+        Command.parse(ProtoWriter().varint(1, Command.RPK).varint(2, subtype).apply(body).toByteArray())
+
+    @Test fun watchMessagesAreSendWearMessages() {
+        val hello = """{"m":"{\"t\":\"hello\",\"v\":1}"}""".toByteArray()
+        val app = "com.fullskat.phone"
+        // SEND_WEAR_MESSAGE (20/9): MessageContent {basic_info {id, fingerprint}, content} in field 9.
+        val wear = rpk(XiaomiCommands.SEND_WEAR_MESSAGE) { message(22) { message(9) { message(1) { string(1, app); bytes(2, ByteArray(20)) }; bytes(2, hello) } } }
+        assertArrayEquals(hello, XiaomiCommands.appPayload(wear, app))
+        assertEquals("hello", QuickAppChannel.decode(XiaomiCommands.appPayload(wear, app)!!)!!.getString("t"))
+        // Another app's message and commands without a message content are never read as FullSkat Lite's.
+        val foreign = rpk(XiaomiCommands.SEND_WEAR_MESSAGE) { message(22) { message(9) { message(1) { string(1, "com.other") }; bytes(2, hello) } } }
+        assertNull(XiaomiCommands.appPayload(foreign, app))
+        assertNull(XiaomiCommands.appPayload(rpk(0) { message(22) { message(1) { bytes(9, hello) } } }, app))
+    }
+
+    @Test fun theWatchAsksForThePhoneAppAndGetsConnected() {
+        // As a Redmi Watch sent it whenever FullSkat Lite was opened: REQUEST_PHONE_APP_STATUS {basic_info {id, fingerprint}}.
+        val body = "2a2a0a12636f6d2e66756c6c736b61742e70686f6e651214383e40c4a180876d76b830b9e358bda92322c487".unhex()
+        val asked = Command.parse(ProtoWriter().varint(1, Command.RPK).varint(2, 6).bytes(22, body).toByteArray())
+        val fingerprint = "383e40c4a180876d76b830b9e358bda92322c487".unhex()
+        assertArrayEquals(fingerprint, XiaomiCommands.appStatusRequest(asked, "com.fullskat.phone"))
+        assertNull(XiaomiCommands.appStatusRequest(asked, "com.other"))
+        assertNull(XiaomiCommands.appPayload(asked, "com.fullskat.phone"))
+        // The answer: SYNC_PHONE_APP_STATUS {8: {1: {1: id, 2: fingerprint}, 2: CONNECTED}}.
+        val answer = Command.parse(XiaomiCommands.phoneAppStatus("com.fullskat.phone", fingerprint, XiaomiCommands.APP_CONNECTED))
+        assertEquals(20 to 7, answer.type to answer.subtype)
+        val status = answer.body.message(22)!!.message(8)!!
+        assertEquals("com.fullskat.phone", status.message(1)!!.string(1))
+        assertArrayEquals(fingerprint, status.message(1)!!.bytes(2))
+        assertEquals(1, status.int(2))
     }
 }

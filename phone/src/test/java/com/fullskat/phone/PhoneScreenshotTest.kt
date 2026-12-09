@@ -11,7 +11,10 @@ import android.graphics.Shader
 import android.net.Uri
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
@@ -51,12 +54,16 @@ import com.fullskat.phone.chat.ChatError
 import com.fullskat.phone.chat.Draft
 import com.fullskat.phone.chat.Turn
 import com.fullskat.phone.ui.chat.ChatScreen
+import com.fullskat.phone.ui.chat.Composer
+import com.fullskat.phone.ui.chat.ComposerAction
+import com.fullskat.phone.ui.chat.MicState
 import com.fullskat.phone.ui.chat.ChatViewModel
 import com.fullskat.phone.ui.chat.ImageViewer
 import com.fullskat.phone.ui.dialogs.DialogsScreen
 import com.fullskat.phone.ui.dialogs.DialogsViewModel
 import com.fullskat.phone.ui.figure.FigureViewer
 import com.fullskat.phone.ui.onboarding.OnboardingScreen
+import com.fullskat.phone.ui.onboarding.JoinMode
 import com.fullskat.phone.ui.onboarding.OnboardingViewModel
 import com.fullskat.phone.ui.onboarding.ServerError
 import com.fullskat.phone.ui.onboarding.SetupStep
@@ -78,7 +85,7 @@ import com.fullskat.phone.ui.settings.DevicesState
 import com.fullskat.phone.ui.settings.InstallStage
 import com.fullskat.phone.ui.settings.InstallStatus
 import com.fullskat.phone.ui.settings.InstallWatchContent
-import com.fullskat.phone.ui.settings.WatchPlatform
+import com.fullskat.phone.ui.settings.XiaomiSection
 import com.fullskat.phone.ui.settings.XiaomiActions
 import com.fullskat.phone.ui.settings.XiaomiSetupContent
 import com.fullskat.phone.ui.settings.XiaomiSetupState
@@ -96,7 +103,8 @@ import com.fullskat.phone.watchinstall.PairedWatch
 import com.fullskat.phone.watchinstall.WatchInfo
 import com.fullskat.phone.watchinstall.WatchService
 import com.fullskat.phone.ui.settings.LinkState
-import com.fullskat.phone.ui.settings.LinkWatchContent
+import com.fullskat.phone.ui.settings.CodeState
+import com.fullskat.phone.ui.settings.LinkDeviceContent
 import com.fullskat.phone.ui.settings.SettingsScreen
 import com.fullskat.phone.ui.settings.SettingsViewModel
 import com.fullskat.phone.ui.theme.PhoneTheme
@@ -414,6 +422,26 @@ val area = PI * r * r // 28.27
         shot("08_chat_composer") { ChatScreen(vm, {}, {}) }
     }
 
+    /** The composer: ready with a draft, recording (the mic is the stop button), recognising (the field locked). */
+    @Test fun chat_dictation() {
+        shot("08b_chat_dictation") {
+            Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                listOf(
+                    Triple("Сравни эти два", MicState.IDLE, 0f),
+                    Triple("Сравни эти два", MicState.RECORDING, 0.7f),
+                    Triple("Сравни эти два", MicState.RECOGNISING, 0f),
+                    Triple("", MicState.IDLE, 0f),
+                ).forEach { (text, mic, level) ->
+                    Composer(
+                        input = androidx.compose.ui.text.input.TextFieldValue(text), onInput = {}, images = emptyList(), onRemoveImage = {},
+                        uploading = null, action = ComposerAction.SEND, canSend = text.isNotEmpty(), mic = mic, level = level,
+                        canAttach = true, onGallery = {}, onCamera = {}, onAction = {}, onMic = {},
+                    )
+                }
+            }
+        }
+    }
+
     @Test fun chat_uploading() {
         seedSession()
         val id = seedChat()
@@ -506,13 +534,26 @@ val area = PI * r * r // 28.27
         captureScreen("18b_model_menu_limits")
     }
 
-    @Test fun link_watch() = shot("19_link_watch") { LinkWatchContent(LinkState.Waiting("Galaxy Watch7"), {}, {}, {}) }
+    private fun linkShot(name: String, state: LinkState, code: CodeState = CodeState.Shown("48207316", System.currentTimeMillis() + 9 * 60_000L + 30_000L), joined: Device? = null, pin: String? = null) =
+        shot(name) {
+            LinkDeviceContent(state, code, joined, "chat.example.org", serverPin = pin, onNewCode = {}, onAgain = {}, onBack = {}, onInstallWatch = {})
+        }
 
-    @Test fun link_watch_searching() = shot("19b_link_watch_no_answer") { LinkWatchContent(LinkState.Searching(noAnswer = true), {}, {}, {}) }
+    @Test fun link_watch() = linkShot("19_link_device", LinkState.Waiting("Galaxy Watch7"), pin = "3b44d3f09af3619e5a36efa86debc2807158e077457d41f683b9155ca7bd5f19")
 
-    @Test fun link_watch_none() = shot("20_link_watch_none") { LinkWatchContent(LinkState.NoWatch(), {}, {}, {}) }
+    @Test fun link_watch_searching() = linkShot("19b_link_device_no_answer", LinkState.Searching(noAnswer = true))
 
-    @Test fun link_watch_done() = shot("21_link_watch_done") { LinkWatchContent(LinkState.Linked("Galaxy Watch7"), {}, {}, {}) }
+    @Test fun link_watch_none() = linkShot("20_link_device_no_watch", LinkState.NoWatch(), CodeState.Expired)
+
+    @Test fun link_watch_done() = linkShot("21_link_watch_done", LinkState.Linked("Galaxy Watch7"))
+
+    @Test fun link_device_joined() = linkShot("21a_link_device_joined", LinkState.Searching(), joined = Device("d2", "phone", "Pixel 11"))
+
+    @Test fun onboarding_code() {
+        val vm = OnboardingViewModel(app)
+        vm.show(SetupStep.SIGN_UP, mode = JoinMode.CODE, code = "482073")
+        shot("02b_onboarding_code") { OnboardingScreen(vm) { _, _ -> } }
+    }
 
     // ---------------------------------------------------------------- the server owner: Codex LB and the gateway
 
@@ -632,7 +673,7 @@ val area = PI * r * r // 28.27
     }
 
     @Config(qualifiers = "+ru")
-    @Test fun link_watch_ru() = shot("29_link_watch_ru") { LinkWatchContent(LinkState.Failed("signed_out"), {}, {}, {}) }
+    @Test fun link_watch_ru() = linkShot("29_link_device_ru", LinkState.Failed("signed_out"))
 
     @Config(qualifiers = "+ru")
     @Test fun codex_accounts_ru() {
@@ -679,15 +720,27 @@ val area = PI * r * r // 28.27
     private val redmi = XiaomiWatchChoice("D4:3B:04:A1:7C:2E", "Redmi Watch 6 7C2E")
     private val redmiSaved = XiaomiStore.Watch(redmi.address, redmi.name, ByteArray(16))
 
-    private fun xiaomi(name: String, state: XiaomiSetupState, toEnd: Boolean = false) = shot(name) {
-        val scroll = if (toEnd) remember { ScrollState(Int.MAX_VALUE) } else rememberScrollState()
-        InstallWatchContent(
-            InstallerState(bundled = bundled), object : InstallerActions {},
-            platform = WatchPlatform.XIAOMI,
-            xiaomi = { XiaomiSetupContent(state, xiaomiActions, onAllowPermissions = {}) },
-            onAllowNetwork = {}, onBack = {}, onLinkWatch = {}, scrollState = scroll,
+    /** The Xiaomi part of Link a device: its status in the watch card and, with [setup], the setup steps below it. */
+    private fun xiaomi(name: String, state: XiaomiSetupState, toEnd: Boolean = false, setup: Boolean = true) = shot(name) {
+        LinkDeviceContent(
+            LinkState.NoWatch(), CodeState.Shown("48207316", Long.MAX_VALUE), null, "chat.example.org",
+            onNewCode = {}, onAgain = {}, onBack = {}, onInstallWatch = {},
+            xiaomi = { XiaomiSection(state, xiaomiActions, setupOpen = setup, onToggleSetup = {}) },
+            xiaomiSetup = { if (setup) XiaomiSetupContent(state, xiaomiActions, onAllowPermissions = {}) },
+            scrollState = if (toEnd) remember { ScrollState(Int.MAX_VALUE) } else rememberScrollState(),
         )
     }
+
+    @Test fun xiaomi_working() = xiaomi(
+        "53b_xiaomi_working",
+        XiaomiSetupState(
+            saved = redmiSaved, linked = true,
+            bridge = XiaomiBridge.Status(XiaomiBridge.Phase.CONNECTED, appInstalled = true, battery = 82, appHeardAt = 1_765_270_000_000L),
+        ),
+        setup = false,
+    )
+
+    @Test fun xiaomi_not_set_up() = xiaomi("53c_xiaomi_not_set_up", XiaomiSetupState(), setup = false)
 
     @Test fun xiaomi_key() = xiaomi(
         "50_xiaomi_key",

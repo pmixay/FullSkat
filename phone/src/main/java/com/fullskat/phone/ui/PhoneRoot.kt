@@ -44,7 +44,7 @@ import com.fullskat.phone.ui.settings.InstallWatchScreen
 import com.fullskat.phone.ui.settings.InstallWatchViewModel
 import com.fullskat.phone.ui.settings.XiaomiSetupViewModel
 import com.fullskat.phone.ui.settings.LinkViewModel
-import com.fullskat.phone.ui.settings.LinkWatchScreen
+import com.fullskat.phone.ui.settings.LinkDeviceScreen
 import com.fullskat.phone.ui.settings.SettingsScreen
 import com.fullskat.phone.ui.settings.SettingsViewModel
 import com.fullskat.phone.ui.theme.PhoneTheme
@@ -128,7 +128,7 @@ fun PhoneRoot(app: PhoneContainer) {
                     SettingsScreen(
                         viewModel { SettingsViewModel(app) },
                         onBack = { nav.popBackStack() },
-                        onLinkWatch = { nav.navigate(Routes.LINK) },
+                        onLinkDevice = { nav.navigate(Routes.LINK) },
                         onDevices = { nav.navigate(Routes.DEVICES) },
                         onInstallWatch = { nav.navigate(Routes.INSTALL_WATCH) },
                         onCodexAccounts = { nav.navigate(Routes.codex()) },
@@ -146,15 +146,15 @@ fun PhoneRoot(app: PhoneContainer) {
                 composable(Routes.INSTALL_WATCH) {
                     InstallWatchScreen(
                         viewModel { InstallWatchViewModel(app) },
-                        viewModel { XiaomiSetupViewModel(app) },
                         onBack = { nav.popBackStack() },
                         // Installed: link it next, in place of the installer.
                         onLinkWatch = { nav.navigate(Routes.LINK) { popUpTo(Routes.INSTALL_WATCH) { inclusive = true } } },
                     )
                 }
                 composable(Routes.LINK) {
-                    LinkWatchScreen(
+                    LinkDeviceScreen(
                         viewModel { LinkViewModel(app) },
+                        viewModel { XiaomiSetupViewModel(app) },
                         onBack = { nav.popBackStack() },
                         onInstallWatch = { nav.navigate(Routes.INSTALL_WATCH) { popUpTo(Routes.LINK) { inclusive = true } } },
                     )
@@ -163,7 +163,7 @@ fun PhoneRoot(app: PhoneContainer) {
                     DevicesScreen(
                         viewModel { DevicesViewModel(app) },
                         onBack = { nav.popBackStack() },
-                        onLinkWatch = { nav.navigate(Routes.LINK) },
+                        onLinkDevice = { nav.navigate(Routes.LINK) },
                     )
                 }
                 composable(Routes.FIGURE) { FigureViewer(figureJson.orEmpty(), onClose = { nav.popBackStack() }) }

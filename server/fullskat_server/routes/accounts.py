@@ -1,4 +1,4 @@
-"""Sign-up, the session and devices (a signed-in phone adds its watch)."""
+"""Sign-up (with the server passcode or a linking code), the session and devices."""
 
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ from ..api import (
     validate,
 )
 from ..auth import generate_token, hash_passcode, token_hash, verify_passcode
+from ..linkcodes import CODE_RE, normalize
 from ..store import device_json, user_json
 
 log = logging.getLogger(__name__)
@@ -49,6 +50,15 @@ class AddDeviceRequest(BaseModel):
     device_id: str = Field(min_length=1, max_length=128)
     device_name: str = Field(default="", max_length=128)
     device_kind: DeviceKind = "watch"
+
+
+class RedeemRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    code: str = Field(max_length=32)
+    device_id: str = Field(min_length=1, max_length=128)
+    device_name: str = Field(default="", max_length=128)
+    device_kind: DeviceKind = "phone"
 
 
 class RenameRequest(BaseModel):
@@ -156,6 +166,7 @@ async def unlink(device_id: str, request: Request, auth: Auth = Depends(require_
     if not await request.app.state.store.delete_device(auth.user_id, device_id):
         raise ApiError(404, "not_found", "no such device")
     request.app.state.hub.revoke_device(device_id)
+    request.app.state.link_codes.revoke_device(device_id)
     log.info("User %s unlinked device %s", auth.user_id, device_id)
     return Response(status_code=204)
 
@@ -184,6 +195,61 @@ async def add_device(request: Request, auth: Auth = Depends(require_auth)) -> JS
     log.info("User %s added device %s (%s), new=%s", user["id"], device["id"], device["kind"], created)
     payload = {
         "token": token,
+        "server_name": state.settings.server_name,
+        "user": user_json(user),
+        "device": device_json(device, device["id"]),
+        **await model_info(request.app),
+    }
+    return JSONResponse(payload, status_code=201 if created else 200)
+
+
+# ---- linking codes: any device joins the account with a code from a signed-in one -----------------
+
+
+@router.post("/v1/link-codes")
+async def issue_link_code(request: Request, auth: Auth = Depends(require_auth)) -> JSONResponse:
+    """A short-lived code that signs a new device in to this account (POST /v1/link-codes/redeem)."""
+    state = request.app.state
+    decision = state.device_add_limiter.check("link_code", auth.user_id)
+    if not decision.allowed:
+        raise rate_limited(decision)
+    code, ttl = state.link_codes.issue(auth.user_id, auth.device_id)
+    log.info("Device %s of user %s made a linking code", auth.device_id, auth.user_id)
+    return JSONResponse({"code": code, "expires_in": ttl}, status_code=201)
+
+
+@router.post("/v1/link-codes/redeem")
+async def redeem_link_code(request: Request) -> JSONResponse:
+    """Sign-in with a linking code instead of the passcode: the device joins the code's account (its dialogs and
+    preferences) and gets its own token, as at sign-up. Limited and locked out like the passcode."""
+    state = request.app.state
+    ip = client_ip(request, state.settings)
+    decision = state.register_limiter.check(ip)
+    if not decision.allowed:
+        raise rate_limited(decision)
+    body = validate(RedeemRequest, await read_json(request))
+    code = normalize(body.code)
+    if not CODE_RE.fullmatch(code):
+        raise ApiError(400, "invalid_code_format", "a linking code is 8 digits")
+    entry = state.link_codes.redeem(code)
+    if entry is None:
+        state.register_limiter.record_failure(ip)
+        log.warning("Wrong or expired linking code from %s", ip)
+        raise ApiError(401, "invalid_code", "the linking code is wrong or has expired")
+    if body.device_id == entry.device_id:
+        raise ApiError(400, "invalid_request", "a device cannot link itself")
+    state.register_limiter.record_success(ip)
+    token = generate_token()
+    user, device, created = await state.store.add_device(
+        entry.user_id, body.device_id, body.device_name, body.device_kind, token_hash(token)
+    )
+    if not created:
+        state.hub.revoke_device(device["id"])  # its old token no longer works
+    log.info("Linking code added device %s (%s) to user %s, new=%s", device["id"], device["kind"], user["id"], created)
+    payload = {
+        "token": token,
+        "first_setup": False,
+        "owner": await state.store.owner_id() == user["id"],
         "server_name": state.settings.server_name,
         "user": user_json(user),
         "device": device_json(device, device["id"]),

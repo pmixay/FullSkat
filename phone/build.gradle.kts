@@ -1,6 +1,7 @@
 // The phone app: choosing or installing the server, sign-up, chat by text, voice and images, models and settings,
 // linking the watch, the server owner's settings (gateway, Codex LB accounts). Everything
 // it shares with the watch (API client, synced dialogs, chat, renderer) lives in :core.
+import java.util.Properties
 import javax.inject.Inject
 
 plugins {
@@ -37,17 +38,35 @@ val bundleWatchApk = tasks.register<BundleWatchApk>("bundleWatchApk") {
 }
 
 // The server travels inside the phone app too: its installer (first launch -> Install FullSkat on a VDS) uploads the
-// asset fullskat-server.tar.gz, made from this repository's server/ (code and pyproject only), and installs it there.
+// asset fullskat-server.tgz, made from this repository's server/ (code and pyproject only), and installs it there.
+// Not ".tar.gz": the asset merger gunzips every *.gz asset and drops the extension, so the app would find a plain
+// fullskat-server.tar under another name.
 val bundleServer = tasks.register<Tar>("bundleServer") {
     compression = Compression.GZIP
-    archiveFileName.set("fullskat-server.tar.gz")
-    destinationDirectory.set(layout.buildDirectory.dir("generated/serverAssets"))
+    archiveFileName.set("fullskat-server.tgz")
+    destinationDirectory.set(layout.buildDirectory.dir("intermediates/serverArchive"))
     from(rootProject.layout.projectDirectory.dir("server")) {
         include("pyproject.toml", "README.md", "fullskat_server/**")
         exclude("**/__pycache__/**", "**/*.pyc")
     }
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true
+}
+
+// Puts the archive into a variant's generated assets. A Tar task cannot be wired in directly: its output folder is
+// not a tracked output, so the asset merge would neither run it nor wait for it (and a clean build had no archive).
+abstract class ServerAsset : DefaultTask() {
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val archive: RegularFileProperty
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+    @get:Inject abstract val fileSystem: FileSystemOperations
+
+    @TaskAction
+    fun copy() {
+        fileSystem.sync {
+            from(archive)
+            into(outputDir)
+        }
+    }
 }
 
 // FullSkat Lite for Xiaomi (Redmi Watch 6, HyperOS/Vela) travels inside the phone app too, as the asset
@@ -79,6 +98,12 @@ val bundleLiteRpk = tasks.register<BundleLiteRpk>("bundleLiteRpk") {
     outputDir.set(layout.buildDirectory.dir("generated/liteAssets"))
 }
 
+// GigaAM-v4, the phone's speech model, is not in the APK: Settings downloads it from the GitHub release that CI
+// publishes (job gigaam-model, tools/gigaam/model.properties names the release).
+val gigaam = Properties().apply {
+    rootProject.layout.projectDirectory.file("tools/gigaam/model.properties").asFile.inputStream().use { load(it) }
+}
+
 // Release signing: uses a keystore from environment variables (CI secrets) when present,
 // otherwise falls back to the debug keystore so every build produces an installable APK.
 val releaseKeystore = System.getenv("FULLSKAT_KEYSTORE_FILE")?.let { file(it) }?.takeIf { it.exists() }
@@ -93,8 +118,16 @@ android {
         targetSdk = 37
         versionCode = (System.getenv("FULLSKAT_VERSION_CODE") ?: "1").toInt()
         versionName = System.getenv("FULLSKAT_VERSION_NAME") ?: "1.0.0"
-        // Conscrypt and SPAKE2 (the watch installer) ship x86 libraries too; phones are arm.
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        // 64-bit ARM only: almost every phone on Android 12+ is arm64 (32-bit ARM would add ~13 MB, mostly ONNX Runtime), and
+        // Conscrypt and SPAKE2 (the watch installer) ship x86 libraries we do not need either. The watch app keeps
+        // armeabi-v7a: several Wear OS watches run 32-bit apps.
+        ndk { abiFilters += listOf("arm64-v8a") }
+        buildConfigField(
+            "String",
+            "GIGAAM_URL",
+            "\"https://github.com/${gigaam.getProperty("repository")}/releases/download/${gigaam.getProperty("tag")}/\"",
+        )
+        buildConfigField("String", "GIGAAM_TAG", "\"${gigaam.getProperty("tag")}\"")
     }
 
     signingConfigs {
@@ -149,6 +182,8 @@ android {
                     "--add-opens=java.base/java.io=ALL-UNNAMED",
                     "--add-opens=java.base/java.util=ALL-UNNAMED",
                 )
+                // ./gradlew :phone:testDebugUnitTest -Pgigaam=<dir> runs GigaAmStreamTest on a model made by tools/gigaam/export.py.
+                providers.gradleProperty("gigaam").orNull?.let { dir -> it.systemProperty("fullskat.gigaam.dir", dir) }
                 if (providers.gradleProperty("screenshots").isPresent) {
                     it.systemProperty("fullskat.screenshots", "true")
                     it.systemProperty("roborazzi.test.record", "true")
@@ -171,6 +206,8 @@ android {
 // would shadow it in JVM tests and fail to load.
 configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configureEach {
     exclude(group = "org.conscrypt", module = "conscrypt-android")
+    // The same for ONNX Runtime: JVM tests use the desktop build (same API, natives for the build machine).
+    exclude(group = "com.microsoft.onnxruntime", module = "onnxruntime-android")
 }
 
 androidComponents {
@@ -179,7 +216,10 @@ androidComponents {
         variant.sources.assets?.addGeneratedSourceDirectory(bundleLiteRpk, BundleLiteRpk::outputDir)
     }
     onVariants { variant ->
-        variant.sources.assets?.addGeneratedSourceDirectory(bundleServer) { it.destinationDirectory }
+        val serverAsset = tasks.register<ServerAsset>("serverAsset${variant.name.replaceFirstChar { it.uppercase() }}") {
+            archive.set(bundleServer.flatMap { it.archiveFile })
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(serverAsset, ServerAsset::outputDir)
     }
 }
 
@@ -215,9 +255,12 @@ dependencies {
     implementation(libs.kotlinx.coroutines.play.services)
     // Installing the server on a VDS over SSH (password login), first launch.
     implementation(libs.jsch)
+    // Speech recognition with GigaAM-v4 (downloaded in Settings, see tools/gigaam): ONNX Runtime runs its streaming graphs.
+    implementation(libs.onnxruntime.android)
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation(libs.junit)
+    testImplementation(libs.onnxruntime.jvm) // the desktop runtime for JVM tests (see the exclusion above)
     testImplementation("com.squareup.okhttp3:mockwebserver:${libs.versions.okhttp.get()}")
     testImplementation("org.json:json:20260814") // the real org.json for JVM tests (android.jar only has stubs)
     testImplementation("org.robolectric:robolectric:4.17")

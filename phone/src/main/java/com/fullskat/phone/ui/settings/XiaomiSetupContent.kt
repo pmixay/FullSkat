@@ -1,6 +1,15 @@
 package com.fullskat.phone.ui.settings
 
+import android.text.format.DateFormat
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.ui.platform.LocalContext
+import java.util.Date
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -132,7 +141,7 @@ fun ColumnScope.XiaomiSetupContent(
             else -> StepState.ACTIVE
         },
         expanded = saved != null && !connected,
-        summary = if (connected) stringResource(R.string.xm_connected_summary) + (state.bridge.battery?.let { " · $it%" } ?: "") else null,
+        summary = if (connected) stringResource(R.string.xm_connected_summary) + (state.bridge.battery?.let { ", $it%" } ?: "") else null,
     ) {
         when (phase) {
             Phase.CONNECTING, Phase.OFF -> Searching(stringResource(R.string.xm_connecting))
@@ -239,7 +248,7 @@ fun ColumnScope.XiaomiSetupContent(
     }
 }
 
-private fun failureText(code: String?): Int = when (code) {
+internal fun failureText(code: String?): Int = when (code) {
     "wrong_key" -> R.string.xm_err_wrong_key
     "bluetooth_off" -> R.string.xm_err_bluetooth_off
     "permission" -> R.string.xm_err_permission
@@ -247,4 +256,126 @@ private fun failureText(code: String?): Int = when (code) {
     "old_protocol" -> R.string.xm_err_old_protocol
     "closed" -> R.string.xm_err_closed
     else -> R.string.xm_err_io
+}
+
+/**
+ * The Xiaomi or Redmi watch on the Link a device page: once set up, whether it works, one line per part (the Bluetooth
+ * connection, FullSkat Lite on the watch, the app answering this phone, the account), with the fix next to what is
+ * missing; before that, the button that opens the setup.
+ */
+@Composable
+fun ColumnScope.XiaomiSection(state: XiaomiSetupState, actions: XiaomiActions, setupOpen: Boolean, onToggleSetup: () -> Unit) {
+    Text(stringResource(R.string.link_xiaomi), style = MaterialTheme.typography.labelLarge, color = Ember.label, modifier = Modifier.fillMaxWidth())
+    Spacer(Modifier.height(6.dp))
+    val saved = state.saved
+    if (saved == null) {
+        OutlinedButton(onClick = onToggleSetup, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(if (setupOpen) R.string.link_xiaomi_hide else R.string.link_xiaomi_setup))
+        }
+        return
+    }
+    val b = state.bridge
+    val connected = b.phase == Phase.CONNECTED
+    val working = b.working && state.linked
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(saved.name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+        Text(
+            stringResource(if (working) R.string.xm_status_working else R.string.xm_status_not_ready),
+            style = MaterialTheme.typography.labelLarge,
+            color = if (working) Ember.onAccent else Ember.label,
+            modifier = Modifier
+                .background(if (working) Ember.accent else Ember.surfaceHigh, RoundedCornerShape(50))
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+        )
+    }
+    Spacer(Modifier.height(8.dp))
+    // Bluetooth
+    StatusLine(
+        mark = when (b.phase) {
+            Phase.CONNECTED -> Mark.OK
+            Phase.FAILED, Phase.WAITING -> Mark.PROBLEM
+            else -> Mark.BUSY
+        },
+        label = stringResource(R.string.xm_row_connection),
+        value = when (b.phase) {
+            Phase.CONNECTED -> stringResource(R.string.xm_row_connected) + (b.battery?.let { ", " + stringResource(R.string.xm_row_battery, it) } ?: "")
+            Phase.AUTHENTICATING -> stringResource(R.string.xm_authenticating)
+            Phase.CONNECTING, Phase.OFF -> stringResource(R.string.xm_connecting)
+            Phase.FAILED, Phase.WAITING -> stringResource(failureText(b.code))
+        },
+        action = if (b.phase == Phase.FAILED || b.phase == Phase.WAITING) stringResource(R.string.xm_retry) to actions::retry else null,
+    )
+    // FullSkat Lite on the watch
+    val installed = b.appInstalled == true
+    val progress = b.installProgress
+    StatusLine(
+        mark = when {
+            progress != null -> Mark.BUSY
+            installed && !b.appOutdated -> Mark.OK
+            !connected && b.appInstalled == null -> Mark.WAIT
+            else -> Mark.PROBLEM
+        },
+        label = stringResource(R.string.xm_row_app),
+        value = when {
+            progress != null -> stringResource(R.string.xm_installing, (progress * 100).toInt())
+            installed && b.appOutdated -> stringResource(R.string.xm_outdated)
+            installed -> stringResource(R.string.xm_installed)
+            b.appInstalled == false -> stringResource(R.string.xm_row_not_installed)
+            else -> stringResource(R.string.xm_row_unknown)
+        },
+        action = if (connected && progress == null && state.bundled && (!installed || b.appOutdated) && b.appInstalled != null)
+            stringResource(if (installed) R.string.xm_update else R.string.xm_install) to actions::install else null,
+    )
+    // The app on the watch speaks to this phone
+    val heard = b.appHeardAt
+    StatusLine(
+        mark = if (heard != null) Mark.OK else Mark.WAIT,
+        label = stringResource(R.string.xm_row_talk),
+        value = if (heard != null) stringResource(R.string.xm_row_heard, DateFormat.getTimeFormat(LocalContext.current).format(Date(heard)))
+        else stringResource(
+            when {
+                !connected -> R.string.xm_row_unknown
+                installed -> R.string.xm_row_open_app
+                else -> R.string.xm_row_after_install
+            },
+        ),
+    )
+    // The account
+    StatusLine(
+        mark = if (state.linked) Mark.OK else Mark.WAIT,
+        label = stringResource(R.string.xm_row_account),
+        value = stringResource(
+            when {
+                state.linked -> R.string.xm_linked
+                !state.signedIn -> R.string.xm_row_sign_in
+                else -> R.string.xm_row_not_linked
+            },
+        ),
+        action = if (!state.linked && state.signedIn && installed) stringResource(R.string.xm_link) to actions::link else null,
+    )
+    Spacer(Modifier.height(4.dp))
+    TextButton(onClick = onToggleSetup, modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(if (setupOpen) R.string.link_xiaomi_hide else R.string.link_xiaomi_details))
+    }
+}
+
+private enum class Mark { OK, BUSY, WAIT, PROBLEM }
+
+@Composable
+private fun StatusLine(mark: Mark, label: String, value: String, action: Pair<String, () -> Unit>? = null) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+            when (mark) {
+                Mark.OK -> Icon(Icons.Default.Check, contentDescription = null, tint = Ember.accent, modifier = Modifier.size(20.dp))
+                Mark.BUSY -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Ember.accent)
+                Mark.WAIT -> Box(Modifier.size(8.dp).background(Ember.label, CircleShape))
+                Mark.PROBLEM -> Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+            }
+        }
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(value, style = MaterialTheme.typography.bodySmall, color = if (mark == Mark.PROBLEM) MaterialTheme.colorScheme.error else Ember.label)
+        }
+        if (action != null) TextButton(onClick = action.second) { Text(action.first) }
+    }
 }

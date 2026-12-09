@@ -54,7 +54,7 @@ def _prefs_changes(data: Any, request: Request) -> dict[str, Any]:
         if effort is not None and effort not in EFFORT_LEVELS:
             raise ApiError(400, "invalid_request", f"effort must be one of {', '.join(EFFORT_LEVELS)} or null")
         changes["effort"] = effort
-    for key in ("web_search", "figures"):
+    for key in ("web_search", "figures", "brief"):
         if key in data:
             if data[key] is not None and not isinstance(data[key], bool):
                 raise ApiError(400, "invalid_request", f"{key} must be true, false or null")
