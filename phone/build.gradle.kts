@@ -118,8 +118,10 @@ android {
         targetSdk = 37
         versionCode = (System.getenv("FULLSKAT_VERSION_CODE") ?: "1").toInt()
         versionName = System.getenv("FULLSKAT_VERSION_NAME") ?: "1.0.0"
-        // Conscrypt and SPAKE2 (the watch installer) ship x86 libraries too; phones are arm.
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        // 64-bit ARM only: almost every phone on Android 12+ is arm64 (32-bit ARM would add ~13 MB, mostly ONNX Runtime), and
+        // Conscrypt and SPAKE2 (the watch installer) ship x86 libraries we do not need either. The watch app keeps
+        // armeabi-v7a: several Wear OS watches run 32-bit apps.
+        ndk { abiFilters += listOf("arm64-v8a") }
         buildConfigField(
             "String",
             "GIGAAM_URL",

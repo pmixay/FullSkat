@@ -95,7 +95,7 @@ Requirements: JDK 21, Android SDK with `platforms;android-37` and `build-tools;3
 
 The phone release build depends on the watch release build: `phone:bundleWatchApk` copies the watch APK into the
 phone's assets as `watch/fullskat-watch.apk` (stored uncompressed). Debug phone builds (unit tests, screenshots) do
-not build the watch app. The phone app is built for `arm64-v8a` and `armeabi-v7a` only.
+not build the watch app. The phone app is built for `arm64-v8a` only (almost every phone on Android 12+ is 64-bit); the watch app for `arm64-v8a` and `armeabi-v7a`.
 
 Release signing reads `FULLSKAT_KEYSTORE_FILE`, `FULLSKAT_KEYSTORE_PASSWORD`,
 `FULLSKAT_KEY_ALIAS`, `FULLSKAT_KEY_PASSWORD` from the environment and falls back to the
