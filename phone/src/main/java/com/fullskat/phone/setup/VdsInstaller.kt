@@ -48,7 +48,7 @@ class InstallException(val step: InstallStep, val reason: Reason, message: Strin
 /**
  * Installs the FullSkat server on a VDS over SSH, as root (directly or through sudo with the same password), and,
  * when asked, Codex LB next to it. The scripts are the app's assets `setup/` (each step one script after
- * `common.sh`); the server's code is the asset `fullskat-server.tar.gz`, built from this repository's `server/`.
+ * `common.sh`); the server's code is the asset `fullskat-server.tgz`, built from this repository's `server/`.
  *
  * The server serves HTTPS on [PORT] with a self-signed certificate made for the address; the certificate is read
  * back over SSH (already a trusted channel: the user logged in with their password), so the app can pin it.
@@ -89,7 +89,13 @@ class VdsInstaller(private val context: Context, private val login: VdsLogin) : 
         onStep(InstallStep.SERVER)
         val archive = "/tmp/fullskat-server-${System.currentTimeMillis()}.tar.gz"
         io(InstallStep.SERVER) {
-            context.assets.open(SERVER_ARCHIVE).use { upload(it, archive) }
+            // A missing asset is this build's fault, not the connection's: say so instead of "can't connect".
+            val asset = try {
+                context.assets.open(SERVER_ARCHIVE)
+            } catch (e: java.io.IOException) {
+                throw InstallException(InstallStep.SERVER, InstallException.Reason.FAILED, "this build of the app carries no $SERVER_ARCHIVE")
+            }
+            asset.use { upload(it, archive) }
         }
         runStep(InstallStep.SERVER, "2-server.sh", archive)
         onStep(InstallStep.CERTIFICATE)
@@ -185,7 +191,7 @@ class VdsInstaller(private val context: Context, private val login: VdsLogin) : 
 
     companion object {
         const val PORT = 8443
-        const val SERVER_ARCHIVE = "fullskat-server.tar.gz"
+        const val SERVER_ARCHIVE = "fullskat-server.tgz"
         private const val CONNECT_TIMEOUT_MS = 15_000
         private const val STEP_TIMEOUT_MS = 20 * 60_000L
 

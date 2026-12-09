@@ -302,7 +302,7 @@ password (root, or a user with sudo) it connects over SSH and runs the scripts i
 [`phone/src/main/assets/setup/`](../phone/src/main/assets/setup/): system packages and
 [uv](https://docs.astral.sh/uv/), this server in `/opt/fullskat` (a Python 3.12 venv, its own `fullskat`
 user), a self-signed certificate, and the `fullskat` systemd service on port 8443 with
-`/etc/fullskat/fullskat.env`. The server code travels inside the app (`fullskat-server.tar.gz`). It can then
+`/etc/fullskat/fullskat.env`. The server code travels inside the app (`fullskat-server.tgz`). It can then
 install Codex LB (Python 3.13 venv in `/opt/codex-lb`, the `codex-lb` service on `127.0.0.1:2455`) and point
 the server at it (`CODEX_LB_URL`, `OPENAI_BASE_URL`). The password is not stored.
 

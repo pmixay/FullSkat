@@ -38,17 +38,35 @@ val bundleWatchApk = tasks.register<BundleWatchApk>("bundleWatchApk") {
 }
 
 // The server travels inside the phone app too: its installer (first launch -> Install FullSkat on a VDS) uploads the
-// asset fullskat-server.tar.gz, made from this repository's server/ (code and pyproject only), and installs it there.
+// asset fullskat-server.tgz, made from this repository's server/ (code and pyproject only), and installs it there.
+// Not ".tar.gz": the asset merger gunzips every *.gz asset and drops the extension, so the app would find a plain
+// fullskat-server.tar under another name.
 val bundleServer = tasks.register<Tar>("bundleServer") {
     compression = Compression.GZIP
-    archiveFileName.set("fullskat-server.tar.gz")
-    destinationDirectory.set(layout.buildDirectory.dir("generated/serverAssets"))
+    archiveFileName.set("fullskat-server.tgz")
+    destinationDirectory.set(layout.buildDirectory.dir("intermediates/serverArchive"))
     from(rootProject.layout.projectDirectory.dir("server")) {
         include("pyproject.toml", "README.md", "fullskat_server/**")
         exclude("**/__pycache__/**", "**/*.pyc")
     }
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true
+}
+
+// Puts the archive into a variant's generated assets. A Tar task cannot be wired in directly: its output folder is
+// not a tracked output, so the asset merge would neither run it nor wait for it (and a clean build had no archive).
+abstract class ServerAsset : DefaultTask() {
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val archive: RegularFileProperty
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+    @get:Inject abstract val fileSystem: FileSystemOperations
+
+    @TaskAction
+    fun copy() {
+        fileSystem.sync {
+            from(archive)
+            into(outputDir)
+        }
+    }
 }
 
 // FullSkat Lite for Xiaomi (Redmi Watch 6, HyperOS/Vela) travels inside the phone app too, as the asset
@@ -196,7 +214,10 @@ androidComponents {
         variant.sources.assets?.addGeneratedSourceDirectory(bundleLiteRpk, BundleLiteRpk::outputDir)
     }
     onVariants { variant ->
-        variant.sources.assets?.addGeneratedSourceDirectory(bundleServer) { it.destinationDirectory }
+        val serverAsset = tasks.register<ServerAsset>("serverAsset${variant.name.replaceFirstChar { it.uppercase() }}") {
+            archive.set(bundleServer.flatMap { it.archiveFile })
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(serverAsset, ServerAsset::outputDir)
     }
 }
 

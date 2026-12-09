@@ -327,6 +327,7 @@
     <string name="setup_step_service">Запуск службы</string>
     <string name="setup_step_codex">Codex LB</string>
     <string name="setup_err_unreachable">Не удаётся подключиться по SSH. Проверьте IP-адрес и что порт 22 открыт.</string>
+    <string name="setup_err_connection_lost">SSH-соединение прервалось на шаге: %1$s. Проверьте подключение телефона и повторите.</string>
     <string name="setup_err_login">Неверное имя пользователя или пароль.</string>
     <string name="setup_err_sudo">У этого пользователя нет sudo. Войдите как root или пользователь с sudo.</string>
     <string name="setup_err_failed">Ошибка на шаге: %1$s</string>

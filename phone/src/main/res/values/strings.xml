@@ -329,6 +329,7 @@
     <string name="setup_step_service">Starting the service</string>
     <string name="setup_step_codex">Codex LB</string>
     <string name="setup_err_unreachable">Can\'t connect over SSH. Check the IP address and that port 22 is open.</string>
+    <string name="setup_err_connection_lost">The SSH connection broke during: %1$s. Check this phone\'s connection and try again.</string>
     <string name="setup_err_login">Wrong username or password.</string>
     <string name="setup_err_sudo">This user can\'t use sudo. Log in as root or as a user with sudo.</string>
     <string name="setup_err_failed">Failed at: %1$s</string>

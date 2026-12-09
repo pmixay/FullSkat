@@ -276,7 +276,9 @@ private fun InstallingStep(vm: OnboardingViewModel) {
     if (failed != null) {
         Spacer(Modifier.height(16.dp))
         Text(installErrorText(failed), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth())
-        if (failed.reason == InstallException.Reason.FAILED && failed.message.orEmpty().isNotBlank()) {
+        val details = failed.reason == InstallException.Reason.FAILED ||
+            (failed.reason == InstallException.Reason.UNREACHABLE && failed.step != InstallStep.CONNECT)
+        if (details && failed.message.orEmpty().isNotBlank()) {
             Spacer(Modifier.height(8.dp))
             Text(
                 failed.message.orEmpty(),
@@ -337,7 +339,9 @@ private fun stepName(s: InstallStep): String = stringResource(
 
 @Composable
 private fun installErrorText(e: InstallException): String = when (e.reason) {
-    InstallException.Reason.UNREACHABLE -> stringResource(R.string.setup_err_unreachable)
+    // Unreachable after the login worked: the connection broke during a step, the address was fine.
+    InstallException.Reason.UNREACHABLE -> if (e.step == InstallStep.CONNECT) stringResource(R.string.setup_err_unreachable)
+    else stringResource(R.string.setup_err_connection_lost, stepName(e.step))
     InstallException.Reason.LOGIN -> stringResource(R.string.setup_err_login)
     InstallException.Reason.NO_SUDO -> stringResource(R.string.setup_err_sudo)
     InstallException.Reason.FAILED -> stringResource(R.string.setup_err_failed, stepName(e.step))
