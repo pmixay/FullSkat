@@ -115,6 +115,12 @@ Without signing in, any of these ways gets the key:
 Unpairing the watch in Mi Fitness, or resetting the watch, makes a new key. Force-stopping or uninstalling Mi Fitness
 keeps the key, and Mi Fitness must not be running while FullSkat serves the watch.
 
+FullSkat keeps the key (`XiaomiStore`): what is in the field is saved as soon as it is typed or found, the key of
+each watch it was entered for is remembered, and **Forget this watch** keeps those keys, so picking the watch again
+fills its key in. Uninstalling FullSkat deletes them. Builds signed with different keys cannot update each other
+(CI signs with a new debug key on every run unless the signing secrets are set, see the README), so installing
+such a build means uninstalling first, and the key has to be found again.
+
 ## What the firmware allows (checked December 2026)
 
 - **Microphone:** Xiaomi's quick-app reference lists `@system.record` (recording, with PCM frames) as supported on the

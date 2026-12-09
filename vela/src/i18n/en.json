@@ -2,7 +2,7 @@
   "app": "FullSkat",
   "link": {
     "title": "Link with your phone",
-    "hint": "On the phone: FullSkat → Settings → Link a watch → Xiaomi. This watch waits.",
+    "hint": "On the phone: FullSkat → Settings → Install the watch app → Xiaomi HyperOS → Link this watch. This watch waits.",
     "noPhone": "The phone is not connected. Open FullSkat on the phone.",
     "noApp": "Install FullSkat on the phone, then link this watch there.",
     "signedOut": "Sign up in FullSkat on the phone, then link again there.",

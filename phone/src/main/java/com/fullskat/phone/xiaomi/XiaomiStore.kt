@@ -15,11 +15,33 @@ class XiaomiStore(context: Context) {
             return Watch(address, prefs.getString(NAME, null) ?: address, key)
         }
 
+    /** Written at once (commit), not later: the key must survive the app being closed right after Connect. */
     fun save(address: String, name: String, key: ByteArray) {
-        prefs.edit().putString(ADDRESS, address).putString(NAME, name).putString(KEY, key.hex()).apply()
+        prefs.edit().putString(ADDRESS, address).putString(NAME, name).putString(KEY, key.hex())
+            .putString(KEY_FOR + address.uppercase(), key.hex()).commit()
     }
 
-    fun forget() = prefs.edit().clear().apply()
+    /**
+     * Stops serving the watch. The keys stay ([keyFor]): the auth key of a watch does not change until it is reset
+     * or paired again, and finding it again is the hard part of the setup.
+     */
+    fun forget() {
+        prefs.edit().remove(ADDRESS).remove(NAME).remove(KEY).remove(LINKED).remove(LITE_VERSION).remove(LITE_TRIED)
+            .remove(DRAFT).commit()
+    }
+
+    /** The auth key last used or entered for the watch at [address], or null. */
+    fun keyFor(address: String): ByteArray? = prefs.getString(KEY_FOR + address.uppercase(), null)?.let(::parseKey)
+
+    /** A valid key entered for [address] before Connect was tapped (typed, pasted, from the Mi account or the log). */
+    fun remember(address: String, key: ByteArray) {
+        prefs.edit().putString(KEY_FOR + address.uppercase(), key.hex()).commit()
+    }
+
+    /** What is in the key field, kept while the setup is left half done (also text that is not a key yet). */
+    var draft: String
+        get() = prefs.getString(DRAFT, null).orEmpty()
+        set(value) = prefs.edit().putString(DRAFT, value).apply()
 
     /** FullSkat Lite on the watch talks for this account (set up on the phone; "Unlink" on the watch clears it). */
     var linked: Boolean
@@ -53,6 +75,8 @@ class XiaomiStore(context: Context) {
         private const val LITE_VERSION = "lite_version"
         private const val LITE_TRIED = "lite_tried"
         private const val MI_DEVICE = "mi_device"
+        private const val KEY_FOR = "key_for_"
+        private const val DRAFT = "key_draft"
 
         /**
          * The 16-byte auth key from 32 hex characters (spaces, colons, dashes and a 0x prefix allowed), or from a
