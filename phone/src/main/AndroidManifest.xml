@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- The in-app camera that attaches photos to a message. -->
+    <uses-permission android:name="android.permission.CAMERA" />
     <!-- Android 17+: finding the watch on the Wi-Fi (mDNS) and installing the watch app over wireless debugging. -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
@@ -27,10 +29,6 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <queries>
-        <!-- The camera app that takes a picture for an attachment. -->
-        <intent>
-            <action android:name="android.media.action.IMAGE_CAPTURE" />
-        </intent>
         <!-- Web sources open in the browser. -->
         <intent>
             <action android:name="android.intent.action.VIEW" />
@@ -82,7 +80,7 @@
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
 
-        <!-- Photos taken with the camera land in cache/camera/ and are handed to the camera app through this. -->
+        <!-- Photos taken in the app and images shared into it are kept in cache/camera/ and read through this. -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"
