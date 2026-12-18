@@ -126,6 +126,18 @@ fun SettingsScreen(
                 )
             }
 
+            item { SectionHeader(stringResource(R.string.settings_photos)) }
+            item {
+                val save by vm.saveToGallery.collectAsStateWithLifecycle()
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.settings_save_gallery)) },
+                    supportingContent = { Text(stringResource(R.string.settings_save_gallery_desc)) },
+                    trailingContent = { Switch(checked = save, onCheckedChange = null) },
+                    colors = listColors(),
+                    modifier = Modifier.toggleable(value = save, role = Role.Switch, onValueChange = vm::setSaveToGallery),
+                )
+            }
+
             item { SectionHeader(stringResource(R.string.settings_devices)) }
             item {
                 ListItem(

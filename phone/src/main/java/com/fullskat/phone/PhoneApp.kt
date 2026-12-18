@@ -41,6 +41,8 @@ class PhoneContainer(context: Context) {
     val speech by lazy { GigaAmSpeech(speechModel, core.scope) }
     /** Reads a Xiaomi watch's auth key from Mi Fitness's logs over this phone's own wireless debugging. */
     val miLog by lazy { com.fullskat.phone.xiaomi.MiFitnessLog(appContext, deviceName, core.scope) }
+    /** This phone's own photo settings (Save photos to gallery). */
+    val photoPrefs by lazy { com.fullskat.phone.camera.PhotoPrefs(appContext) }
 
     private val _signedOut = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 

@@ -156,7 +156,7 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onImage: (AttachmentRef) -
     val pickOne = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { vm.addImages(listOf(it)) } }
     var cameraUri by rememberSaveable { mutableStateOf<Uri?>(null) }
     val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        cameraUri?.let { if (ok) vm.addImages(listOf(it)) }
+        cameraUri?.let { if (ok) vm.addCameraShot(it) }
         cameraUri = null
     }
 

@@ -17,6 +17,8 @@ import com.fullskat.core.session.SessionState
 import com.fullskat.phone.PhoneContainer
 import com.fullskat.phone.chat.Draft
 import com.fullskat.phone.chat.Turn
+import com.fullskat.phone.camera.Gallery
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -70,6 +72,15 @@ class ChatViewModel(private val app: PhoneContainer, val dialogId: String) : Vie
         images += uris.filter { it !in images }.take(MAX_IMAGES - images.size)
     }
 
+    /** A photo just taken in the app: attached at once and, with Save photos to gallery on, kept in the gallery. */
+    fun addCameraShot(uri: Uri) {
+        if (images.size >= MAX_IMAGES) return
+        addImages(listOf(uri))
+        if (app.photoPrefs.saveToGallery.value) {
+            app.core.scope.launch(Dispatchers.IO) { Gallery.saveJpeg(app.appContext, uri) }
+        }
+    }
+
     fun removeImage(uri: Uri) {
         images.remove(uri)
     }
@@ -120,7 +131,7 @@ class ChatViewModel(private val app: PhoneContainer, val dialogId: String) : Vie
     }
 
     companion object {
-        const val MAX_IMAGES = 4
+        const val MAX_IMAGES = 5
 
         /** The server saves a streaming answer at least every few seconds; this long without a change is stale. */
         const val STALE_STREAM_MS = 90_000L

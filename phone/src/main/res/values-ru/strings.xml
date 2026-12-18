@@ -143,6 +143,9 @@
     <string name="settings_effort">Глубина размышлений</string>
     <string name="settings_brief">Краткие ответы</string>
     <string name="settings_brief_desc">Просит модель отвечать кратко</string>
+    <string name="settings_photos">Фото</string>
+    <string name="settings_save_gallery">Сохранять фото в галерею</string>
+    <string name="settings_save_gallery_desc">Снимки из приложения также сохраняются в Pictures/FullSkat</string>
     <string name="settings_shared_note">Эти настройки общие с часами.</string>
     <string name="settings_devices">Устройства</string>
     <string name="settings_about">О приложении</string>

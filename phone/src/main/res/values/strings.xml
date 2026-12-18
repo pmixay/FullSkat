@@ -145,6 +145,9 @@
     <string name="settings_effort">Thinking effort</string>
     <string name="settings_brief">Brief answers</string>
     <string name="settings_brief_desc">Asks the model to keep its answers brief</string>
+    <string name="settings_photos">Photos</string>
+    <string name="settings_save_gallery">Save photos to gallery</string>
+    <string name="settings_save_gallery_desc">Photos taken in the app are also kept in Pictures/FullSkat</string>
     <string name="settings_shared_note">These settings are shared with your watch.</string>
     <string name="settings_devices">Devices</string>
     <string name="settings_about">About</string>

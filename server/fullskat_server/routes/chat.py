@@ -21,7 +21,7 @@ log = logging.getLogger(__name__)
 router = APIRouter()
 
 MAX_CHAT_BODY_BYTES = 64 * 1024
-MAX_ATTACHMENTS = 4
+MAX_ATTACHMENTS = 5
 IMAGE_PLACEHOLDER = "[image]"
 
 Effort = Literal["none", "minimal", "low", "medium", "high", "xhigh", "max"]
