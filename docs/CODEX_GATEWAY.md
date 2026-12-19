@@ -23,7 +23,7 @@ gateway API key. `OPENAI_ALLOWED_MODELS` lists the verified current family:
 * `gpt-6.1-terra`
 * `gpt-6-luna`
 * `gpt-6.2-sol`
-* `gpt-6.2-astra`
+* `gpt-6.3-astra`
 
 The existing Claude, OpenRouter and Kimi configuration and provider priority are preserved. Open
 **Settings → Model** on the watch to refresh the server-provided list and select the OpenAI group

@@ -11,6 +11,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from .. import images
+from ..config import current_model
 from ..answers import Answer, AnswerBuilder, Event, error_payload, replay
 from ..api import SSE_HEADERS, ApiError, Auth, check_id, parse_json, rate_limited, read_body, require_auth, sse, validate
 from ..llm import ChatImage, LLMError, trim_history
@@ -76,6 +77,8 @@ async def resolve_model(request: Request, requested: str | None, preferred: str 
     """The model to answer with: the requested one (checked), else the preferred one if it works, else the default."""
     state = request.app.state
     default, available = await state.llm.models()
+    requested = current_model(requested) if requested else requested
+    preferred = current_model(preferred) if preferred else preferred
     if not available:
         raise ApiError(503, "no_provider", "no model provider is working right now")
     if requested:

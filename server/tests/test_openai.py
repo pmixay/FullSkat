@@ -11,7 +11,7 @@ from fullskat_server.config import Settings
 from fullskat_server.llm import LLMError, OpenAILLM, Thinking, Usage, create_llm
 
 
-MODELS = ["gpt-6.1-terra", "gpt-6-luna", "gpt-6.2-sol", "gpt-6.2-astra"]
+MODELS = ["gpt-6.1-terra", "gpt-6-luna", "gpt-6.2-sol", "gpt-6.3-astra"]
 
 
 def settings(tmp_path: Path, **kwargs) -> Settings:
@@ -224,3 +224,17 @@ async def test_gateway_reports_cited_and_consulted_sources(tmp_path: Path):
         uncited = [x async for x in llm.stream([{"role": "user", "content": "plain"}], MODELS[0])]
     assert cited == ["+8", Sources((Source("https://cited.example/a", "Cited"),)), Usage(12, 7)]
     assert uncited == ["+8", Sources((Source("https://consulted.example/", ""),)), Usage(12, 7)]
+
+
+def test_a_replaced_model_becomes_its_successor(tmp_path: Path):
+    from fullskat_server.config import current_model
+    from fullskat_server.store import _prefs
+
+    # An allowlist written before the change (the environment's or the owner's stored gateway) offers the new id.
+    s = settings(tmp_path, openai_allowed_models="gpt-6.1-terra,gpt-6.2-astra,gpt-6.3-astra", openai_model="gpt-6.2-astra")
+    assert s.provider_models("openai") == ["gpt-6.1-terra", "gpt-6.3-astra"]  # once, in place
+    assert s.provider_for("gpt-6.3-astra") == "openai" and s.provider_for("gpt-6.2-astra") is None
+    assert current_model("gpt-6.2-astra") == "gpt-6.3-astra" and current_model("gpt-6.1-terra") == "gpt-6.1-terra"
+    # A user who had picked the old one keeps the family: the saved choice reads as the new id.
+    assert _prefs(json.dumps({"model": "gpt-6.2-astra"}))["model"] == "gpt-6.3-astra"
+    assert "gpt-6.3-astra" in Settings(_env_file=None).provider_models("openai")

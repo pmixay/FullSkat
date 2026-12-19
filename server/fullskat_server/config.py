@@ -14,7 +14,15 @@ DEFAULT_KIMI_ALLOWED_MODELS = "k3.1-pro,kimi-for-coding"
 # OpenRouter's catalog (max/high/low/none) agree on the rest.
 DEFAULT_KIMI_MODEL_EFFORTS = {"k3.1-pro": "low,high,max", "kimi-for-coding": "low,high,max"}
 DEFAULT_ANTHROPIC_ALLOWED_MODELS = "claude-haiku-5-5,claude-sonnet-5-5,claude-opus-5-5,claude-fable-5-1"
-DEFAULT_OPENAI_ALLOWED_MODELS = "gpt-6.1-terra,gpt-6-luna,gpt-6.2-sol,gpt-6.2-astra"
+DEFAULT_OPENAI_ALLOWED_MODELS = "gpt-6.1-terra,gpt-6-luna,gpt-6.2-sol,gpt-6.3-astra"
+# Models replaced by a newer one: an allowlist (the environment's or the owner's stored gateway) and a saved or
+# requested choice that still name the old id get the new one, so a server picks up the change by updating.
+RENAMED_MODELS = {"gpt-6.2-astra": "gpt-6.3-astra"}
+
+
+def current_model(model: str) -> str:
+    """The id to use for `model`: its replacement when it was replaced (RENAMED_MODELS), else itself."""
+    return RENAMED_MODELS.get(model, model)
 
 
 PROVIDERS = ("anthropic", "openrouter", "kimi", "openai")
@@ -131,10 +139,10 @@ class Settings(BaseSettings):
         return [name for name in PROVIDERS if keys[name].strip()]
 
     def provider_default_model(self, provider: str) -> str:
-        return {
+        return current_model({
             "anthropic": self.anthropic_model, "openrouter": self.openrouter_model,
             "kimi": self.kimi_model, "openai": self.openai_model,
-        }[provider]
+        }[provider])
 
     def provider_models(self, provider: str) -> list[str]:
         """Allowlist of one provider; its default model is always allowed and listed first if missing."""
@@ -144,8 +152,8 @@ class Settings(BaseSettings):
             "kimi": self.kimi_allowed_models,
             "openai": self.openai_allowed_models,
         }[provider]
-        models = _split(raw)
-        default = self.provider_default_model(provider)
+        models = list(dict.fromkeys(current_model(m) for m in _split(raw)))
+        default = current_model(self.provider_default_model(provider))
         if default not in models:
             models.insert(0, default)
         return models

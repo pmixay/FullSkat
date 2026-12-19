@@ -18,6 +18,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
+from .config import current_model
 from .auth import PasscodeRecord, read_legacy_state
 from .db import Database, offloaded
 
@@ -121,7 +122,10 @@ def auto_title(content: str) -> str:
 
 def _prefs(data: str | None) -> dict[str, Any]:
     stored = json.loads(data) if data else {}
-    return {key: stored.get(key) for key in PREF_KEYS}
+    prefs = {key: stored.get(key) for key in PREF_KEYS}
+    if isinstance(prefs.get("model"), str):
+        prefs["model"] = current_model(prefs["model"])  # a replaced model reads as its replacement
+    return prefs
 
 
 def _iso_to_ms(value: str, fallback: int) -> int:
