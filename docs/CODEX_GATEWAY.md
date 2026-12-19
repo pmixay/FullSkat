@@ -24,10 +24,16 @@ gateway API key. `OPENAI_ALLOWED_MODELS` lists the verified current family:
 * `gpt-6-luna`
 * `gpt-6.2-sol`
 * `gpt-6.3-astra`
+* `gemini-helium` and `gemini-4-neon` (Google accounts linked to Codex LB)
+* `claude-opus-5-5` and `claude-sonnet-5-5` (Claude accounts linked to Codex LB)
+
+Codex LB lists the Gemini and Claude models once per thinking level (`gemini-helium-low`, `-medium`, `-high`,
+`-xhigh`; `claude-opus-5-5-low`, `-medium`, `-high`). List them without the suffix: the app shows each once and
+its thinking effort picks the variant. A model Codex LB does not list (no linked account) is not offered. Claude
+models go through the Anthropic API while `ANTHROPIC_API_KEY` is set and working, and through Codex LB otherwise.
 
 The existing Claude, OpenRouter and Kimi configuration and provider priority are preserved. Open
-**Settings → Model** on the watch to refresh the server-provided list and select the OpenAI group
-(the installed watch displays its name as “Openai”). Reopening the watch app also refreshes it.
+**Settings → Model** on the watch to refresh the server-provided list and select the Codex LB group. Reopening the watch app also refreshes it.
 No APK installation, data clearing, or re-pairing is needed. The wire format remains `/v1/me` and
 `/v1/chat` with `delta`, `thinking`, `done` and `error` SSE events.
 

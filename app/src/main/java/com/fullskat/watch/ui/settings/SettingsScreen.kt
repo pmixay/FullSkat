@@ -156,6 +156,7 @@ private fun providerName(id: String): String = when (id) {
     "anthropic" -> "Claude"
     "openrouter" -> "OpenRouter"
     "kimi" -> "Kimi"
+    "openai" -> "Codex LB" // the OpenAI-compatible gateway: GPT, and Gemini and Claude of its linked accounts
     else -> id.replaceFirstChar { it.uppercase() }
 }
 

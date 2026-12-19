@@ -15,7 +15,7 @@ import anthropic
 import httpx
 
 from .config import Settings
-from .efforts import ModelEfforts, normalize_efforts, pick_default, resolve_effort
+from .efforts import EFFORT_LEVELS, ModelEfforts, normalize_efforts, pick_default, resolve_effort
 from .figures import DRAW_TOOL, FigureError, anthropic_tool, chat_completions_tool, normalize_figure, responses_tool
 from .sources import SourceCollector
 
@@ -744,9 +744,37 @@ class OpenAILLM(_ChatCompletionsLLM):
         except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
             raise LLMError("upstream_error", "could not read the OpenAI model catalog") from exc
 
+    def _variants(self, model: str) -> tuple[str, ...]:
+        """Efforts the gateway offers `model` at as models of their own (`gemini-helium-high`), lowest first.
+
+        Codex LB lists the Gemini and Claude models of its linked accounts this way: the suffix sets the thinking
+        level, so the app shows one model and its effort control picks the variant.
+        """
+        return tuple(level for level in EFFORT_LEVELS if f"{model}-{level}" in self._models)
+
+    def offered(self, models: list[str]) -> list[str]:
+        """The allowlisted models the gateway has (itself or a variant); all of them while its list is unknown."""
+        if not self._models:
+            return models
+        return [m for m in models if m in self._models or self._variants(m)]
+
+    def _upstream_model(self, model: str, effort: str | None) -> tuple[str, bool]:
+        """(the gateway model id to call, whether it carries the effort): `model-effort` for a model with variants."""
+        variants = self._variants(model)
+        if variants:
+            level = resolve_effort(effort, variants) or (None if model in self._models else variants[-1])
+            if level:
+                return f"{model}-{level}", True
+        return model, False
+
     async def efforts(self, model: str) -> ModelEfforts:
         override = self._settings.openai_model_efforts.get(model)
         metadata = self._models.get(model, {})
+        variants = self._variants(model)
+        if override is None and variants:
+            return ModelEfforts(variants, pick_default(
+                variants, self._settings.openai_reasoning_effort, metadata.get("default_reasoning_level"), variants[-1]
+            ))
         supported = normalize_efforts(
             override.split(",") if override is not None else
             [level.get("effort") for level in metadata.get("supported_reasoning_levels", [])]
@@ -792,8 +820,9 @@ class OpenAILLM(_ChatCompletionsLLM):
         web_search: bool | None = None,
         draw: str = "",
     ) -> dict[str, Any]:
+        upstream, suffixed = self._upstream_model(model, effort)
         body: dict[str, Any] = {
-            "model": model,
+            "model": upstream,
             "instructions": "\n\n".join(m["content"] for m in messages if m.get("role") == "system"),
             "input": [responses_message(m) for m in messages if m.get("role") != "system"],
             "stream": True,
@@ -801,7 +830,7 @@ class OpenAILLM(_ChatCompletionsLLM):
             "max_output_tokens": self._settings.openai_max_tokens,
         }
         reasoning: dict[str, str] = {}
-        if effort:
+        if effort and not suffixed:  # a variant's name already sets its effort
             reasoning["effort"] = effort
         if self._settings.show_thinking:
             reasoning["summary"] = "auto"
@@ -1346,9 +1375,8 @@ class MultiLLM:
             info[name] = {
                 "ok": health.ok,
                 "reason": health.reason,
-                "models": [m for m in self._settings.provider_models(name) if self._settings.provider_for(m) == name]
-                if health.ok
-                else [],
+                # a model two working providers have is listed (and served) by the first of them
+                "models": [m for m in self._offered(name) if self._route(m) == name] if health.ok else [],
                 "usage": mine.to_json() if mine else None,
             }
         return info
@@ -1368,11 +1396,26 @@ class MultiLLM:
             return "", []
         models: list[str] = []
         for name in working:
-            models.extend(m for m in self._settings.provider_models(name) if m not in models)
+            models.extend(m for m in self._offered(name) if m not in models)
         return self._settings.provider_default_model(working[0]), models
 
+    def _offered(self, name: str) -> list[str]:
+        """The provider's allowlist, less what it does not have (the gateway checks its own model list)."""
+        models = self._settings.provider_models(name)
+        offered = getattr(self.providers[name], "offered", None)
+        return offered(models) if offered else models
+
+    def _route(self, model: str) -> str | None:
+        """The provider for `model`: the first working one that offers it (Claude models, say, come from Anthropic
+        while it works and from the gateway otherwise), else the first configured one whose allowlist has it."""
+        offering = [name for name in self.providers if model in self._offered(name)]
+        working = [name for name in offering if name in self._health and self._health[name].ok]
+        if working or offering:
+            return (working or offering)[0]
+        return self._settings.provider_for(model)
+
     def _provider(self, model: str) -> tuple[str, Provider]:
-        name = self._settings.provider_for(model)
+        name = self._route(model)
         if name is None or name not in self.providers:
             raise LLMError("upstream_error", f"no provider is configured for model {model!r}")
         return name, self.providers[name]

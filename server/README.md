@@ -180,9 +180,15 @@ working provider. Models are routed to the provider that lists them.
 
 * **OpenAI / Codex LB** (`OPENAI_*`): uses the Responses API at `OPENAI_BASE_URL` (direct OpenAI
   `https://api.openai.com/v1`, local Codex LB `http://127.0.0.1:2455/v1`). Set `OPENAI_API_KEY` to a
-  dedicated gateway key. The default allowlist contains `gpt-6.1-terra`, `gpt-6-luna`, `gpt-6.2-sol`
-  and `gpt-6.3-astra`. An authenticated `/models` probe controls availability; Codex LB's model metadata
-  supplies supported reasoning levels, or set `OPENAI_MODEL_EFFORTS` for a gateway without metadata.
+  dedicated gateway key. The default allowlist contains `gpt-6.1-terra`, `gpt-6-luna`, `gpt-6.2-sol`,
+  `gpt-6.3-astra`, and the Gemini and Claude models of the Google and Claude accounts linked to Codex LB:
+  `gemini-helium`, `gemini-4-neon`, `claude-opus-5-5` and `claude-sonnet-5-5`. An authenticated `/models`
+  probe controls availability, and an allowlisted model the gateway does not list is not offered. Codex LB's
+  model metadata supplies supported reasoning levels, or set `OPENAI_MODEL_EFFORTS` for a gateway without
+  metadata. Codex LB lists Gemini and Claude models once per effort (`gemini-helium-low` … `-xhigh`,
+  `claude-opus-5-5-low` … `-high`): the app shows the model once, its efforts are the suffixes listed, and a
+  request calls the variant of the chosen effort (with no `reasoning.effort` field). Claude models are served by
+  the Anthropic provider while it is configured and working, and by the gateway otherwise.
   Responses text, refusal text, reasoning summaries and token usage are translated to the existing
   chat SSE events. Failed, incomplete or disconnected responses produce an error, never a successful
   truncated answer. `WEB_SEARCH` controls the built-in `web_search` tool (sent with

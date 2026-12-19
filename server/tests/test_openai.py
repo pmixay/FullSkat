@@ -140,9 +140,9 @@ async def test_gateway_efforts_usage_and_recovery(tmp_path: Path):
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         cfg = settings(tmp_path, openai_model_efforts={MODELS[1]: "low,high"})
         router = create_llm(cfg, client)
-        assert cfg.provider_models("openai") == MODELS
+        assert cfg.provider_models("openai")[:4] == MODELS and "gemini-helium" in cfg.provider_models("openai")
         assert all(cfg.provider_for(m) == "openai" for m in MODELS)
-        assert (await router.models())[1] == MODELS
+        assert (await router.models())[1] == MODELS  # what the gateway does not list is not offered
         info = await router.providers_info()
         assert info["openai"]["usage"]["remaining"] == .4
         assert info["openai"]["usage"]["windows"] == [
@@ -238,3 +238,81 @@ def test_a_replaced_model_becomes_its_successor(tmp_path: Path):
     # A user who had picked the old one keeps the family: the saved choice reads as the new id.
     assert _prefs(json.dumps({"model": "gpt-6.2-astra"}))["model"] == "gpt-6.3-astra"
     assert "gpt-6.3-astra" in Settings(_env_file=None).provider_models("openai")
+
+
+def variant_catalog() -> dict:
+    """Codex LB with Google and Claude accounts linked: Gemini and Claude models as one model per effort."""
+    ids = ["gpt-6.1-terra"]
+    ids += [f"gemini-helium-{e}" for e in ("low", "medium", "high", "xhigh")]
+    ids += ["gemini-4-neon"] + [f"gemini-4-neon-{e}" for e in ("low", "medium", "high", "xhigh")]
+    ids += [f"claude-{m}-5-5-{e}" for m in ("opus", "sonnet") for e in ("low", "medium", "high")]
+    gpt = {"supported_reasoning_levels": [{"effort": e} for e in ("low", "medium", "high")]}
+    return {"data": [{"id": i, "metadata": gpt if i.startswith("gpt-") else {}} for i in ids]}
+
+
+async def test_gateway_models_with_effort_variants(tmp_path: Path):
+    requests = []
+
+    def handler(request):
+        if request.url.path.endswith("/models"):
+            return httpx.Response(200, json=variant_catalog())
+        if request.url.path.endswith("/responses"):
+            requests.append(json.loads(request.content))
+            return httpx.Response(200, content=sse({"type": "response.output_text.delta", "delta": "ok"}, completed()))
+        return httpx.Response(404)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        router = create_llm(settings(tmp_path), client)  # no Anthropic key: Claude comes from the gateway
+        default, models = await router.models()
+        assert models == ["gpt-6.1-terra", "gemini-helium", "gemini-4-neon", "claude-opus-5-5", "claude-sonnet-5-5"]
+        assert (await router.providers_info())["openai"]["models"] == models
+        efforts = await router.model_efforts(models)
+        assert efforts["gemini-helium"].efforts == ("low", "medium", "high", "xhigh")
+        assert efforts["gemini-helium"].default == "medium"  # OPENAI_REASONING_EFFORT
+        assert efforts["claude-opus-5-5"].efforts == ("low", "medium", "high")
+
+        async def ask(model, effort=None):
+            items = [i async for i in router.stream([{"role": "user", "content": "q"}], model, effort=effort)]
+            assert items[0] == "ok"
+            return requests[-1]
+
+        sent = await ask("gemini-helium", "xhigh")
+        assert sent["model"] == "gemini-helium-xhigh" and "effort" not in sent.get("reasoning", {})
+        assert (await ask("gemini-helium"))["model"] == "gemini-helium-medium"
+        assert (await ask("claude-sonnet-5-5", "max"))["model"] == "claude-sonnet-5-5-high"  # the nearest it has
+        assert (await ask("gemini-4-neon", "low"))["model"] == "gemini-4-neon-low"
+        sent = await ask("gpt-6.1-terra", "high")  # a plain model keeps the effort field
+        assert sent["model"] == "gpt-6.1-terra" and sent["reasoning"]["effort"] == "high"
+
+
+async def test_claude_models_go_to_anthropic_while_it_works(tmp_path: Path):
+    from fullskat_server.llm import MultiLLM, OpenAILLM
+
+    def handler(request):
+        return httpx.Response(200, json=variant_catalog())
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        cfg = settings(tmp_path, anthropic_api_key="sk-ant")
+        assert cfg.provider_for("claude-opus-5-5") == "anthropic"
+
+        class FakeAnthropic:
+            ok = True
+
+            async def probe(self):
+                if not self.ok:
+                    raise LLMError("upstream_auth", "revoked")
+
+            async def usage(self):
+                return None
+
+        anthropic = FakeAnthropic()
+        router = MultiLLM(cfg, {"anthropic": anthropic, "openai": OpenAILLM(cfg, client)})
+        info = await router.providers_info()
+        assert "claude-opus-5-5" in info["anthropic"]["models"]
+        assert "claude-opus-5-5" not in info["openai"]["models"]  # listed once, under the provider that serves it
+        assert router._route("claude-opus-5-5") == "anthropic"
+        anthropic.ok = False
+        router._health.clear()
+        info = await router.providers_info()
+        assert "claude-opus-5-5" in info["openai"]["models"]
+        assert router._route("claude-opus-5-5") == "openai"

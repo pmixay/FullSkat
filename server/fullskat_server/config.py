@@ -14,7 +14,12 @@ DEFAULT_KIMI_ALLOWED_MODELS = "k3.1-pro,kimi-for-coding"
 # OpenRouter's catalog (max/high/low/none) agree on the rest.
 DEFAULT_KIMI_MODEL_EFFORTS = {"k3.1-pro": "low,high,max", "kimi-for-coding": "low,high,max"}
 DEFAULT_ANTHROPIC_ALLOWED_MODELS = "claude-haiku-5-5,claude-sonnet-5-5,claude-opus-5-5,claude-fable-5-1"
-DEFAULT_OPENAI_ALLOWED_MODELS = "gpt-6.1-terra,gpt-6-luna,gpt-6.2-sol,gpt-6.3-astra"
+# The OpenAI-compatible gateway (Codex LB): its GPT models, and the Gemini and Claude models of the Google and
+# Claude accounts linked to it. A model is offered only while the gateway's /models lists it (or a variant of it
+# with an effort suffix, such as gemini-helium-high: see llm.OpenAILLM).
+DEFAULT_OPENAI_ALLOWED_MODELS = (
+    "gpt-6.1-terra,gpt-6-luna,gpt-6.2-sol,gpt-6.3-astra,gemini-helium,gemini-4-neon,claude-opus-5-5,claude-sonnet-5-5"
+)
 # Models replaced by a newer one: an allowlist (the environment's or the owner's stored gateway) and a saved or
 # requested choice that still name the old id get the new one, so a server picks up the change by updating.
 RENAMED_MODELS = {"gpt-6.2-astra": "gpt-6.3-astra"}
@@ -159,11 +164,14 @@ class Settings(BaseSettings):
         return models
 
     def provider_for(self, model: str) -> str | None:
-        """The provider that serves `model` (the first one, in priority order, whose list has it), or None."""
-        for provider in PROVIDERS:
-            if model in self.provider_models(provider):
-                return provider
-        return None
+        """The provider that serves `model` (the first one, in priority order, whose list has it), or None.
+
+        A provider with an API key comes before one without: Claude models are also on the gateway's list, and
+        a server without an Anthropic key serves them there.
+        """
+        listed = [provider for provider in PROVIDERS if model in self.provider_models(provider)]
+        configured = [provider for provider in listed if provider in self.configured_providers]
+        return (configured or listed or [None])[0]
 
     @property
     def reasoning_effort(self) -> str | None:

@@ -20,7 +20,7 @@ class ModelsTest {
         assertEquals("Sonnet 5", modelDisplayName("claude-sonnet-5"))
         assertEquals("gpt-5.5", modelDisplayName("openai/gpt-5.5"))
         assertEquals("k3.1-pro", modelDisplayName("k3.1-pro"))
-        assertEquals("OpenAI", providerName("openai"))
+        assertEquals("Codex LB", providerName("openai"))
         assertEquals("Claude", providerName("anthropic"))
     }
 
