@@ -198,9 +198,12 @@ watch (`FakeWatchTest`).
 * **Details** on the setup screen shows the link log: `watch 20/6: FullSkat Lite started, answered connected`, every
   message from the watch (`watch 20/9: hello`) and to it (`to watch: state linked=true`), and any other quick-app
   command in full (`quick app 20/x: {…}`), which is how a firmware that differs shows up.
-* **On the watch**, when a send fails or the link reports a problem, the main page says "The phone doesn't hear this
-  watch" with the codes (`send 1006, diag 1001, closed`): the `fail` code of `interconnect.send`, the result of
-  `interconnect.diagnosis` (run when nothing has been sent yet) and whether the link is open.
+* **On the watch**, when sends keep failing for 10 s or the link reports a problem, the main page says "The phone
+  doesn't hear this watch" with the codes (`send 1006, diag 1001, closed`): the `fail` code of
+  `interconnect.send`, the result of `interconnect.diagnosis` (run when nothing has been sent yet) and whether the
+  link is open. A refused send in the first seconds is normal (the 20/7 answer is still on its way) and is not
+  shown: refused messages are sent again every 2 s and as soon as a message from the phone arrives, and dropped
+  after 15 s (a late `listen` would open the microphone for nobody; `cancel` drops a waiting `listen` or `stop`).
 
 ## Messages between FullSkat Lite and the phone (`vela/src/common/link.js` ↔ `LiteSession`)
 
@@ -232,6 +235,14 @@ Each message is one small JSON object with a type `t`. Unknown types are ignored
 | `settings {model, models: [{id, name, group}], effort, efforts: [{id, name}], haptics}` | For the settings and picker pages. |
 
 Web search and drawings are not settings: they are always on, as in the other apps.
+
+The watch cannot tell a lost message from a slow phone, so the chat page gives up on its own when the phone stays
+silent: 15 s after `listen` without `level` or `heard` (each restarts the wait), 25 s after `stop`, and 120 s
+without a `delta` while an answer is due. It then sends `cancel`, shows the offline error and returns to the mic.
+A second tap while the words are being recognised also cancels. Messages that arrive after the turn ended
+(`level`, `heard`, `delta`, `done` for a listen or answer that was cancelled) are ignored, and `state` with
+`linked: false` (the phone's answer to `listen` from an unlinked watch) or a `signed_out` error returns to the
+link screen.
 
 ## The microphone: the headset way
 

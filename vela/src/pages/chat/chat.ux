@@ -54,10 +54,17 @@
 
 <script>
 import vibrator from '@system.vibrator'
+import router from '@system.router'
 import { waitText } from '../../common/util'
 
 // Only the newest messages stay on the watch (memory): the phone sends at most this many, already trimmed.
 const KEEP = 8
+
+// How long the phone may stay silent before the watch gives up (it cannot see a refused send, and a phone that
+// never answers would leave the full-screen listening view, or the spinner, on for ever).
+const SILENCE_LISTEN = 15000 // after `listen`: the phone sets up the call audio first; then `level` comes every 0.2 s
+const SILENCE_FINISH = 25000 // after `stop`: recognising the words
+const SILENCE_ANSWER = 120000 // after the question: the answer's first words, then a delta at least every 0.6 s
 
 export default {
   protected: {
@@ -79,6 +86,8 @@ export default {
     const link = this.$app.$def.link
     link.listen((m) => this.onMessage(m))
     if (this.id) link.send({ t: 'open', d: this.id })
+    // The error chip's timer is stopped while hidden: start it again, so the chip does not stay for ever.
+    if (this.error) this.fail(this.errorTitle, this.error, this.wait)
   },
 
   onHide() {
@@ -86,6 +95,26 @@ export default {
     if (this.state === 'listening' || this.state === 'finishing') this.$app.$def.voice.cancel(this.id)
     if (this.state === 'listening' || this.state === 'finishing') this.state = 'idle'
     clearTimeout(this.errorTimer)
+    clearTimeout(this.watchdog)
+  },
+
+  // The phone is expected to say something within [ms] (see SILENCE_*); if not, it is offline for this screen.
+  watch(ms) {
+    clearTimeout(this.watchdog)
+    this.watchdog = ms ? setTimeout(() => this.silent(), ms) : 0
+  },
+
+  silent() {
+    this.$app.$def.voice.cancel(this.id)
+    this.onError({ code: 'offline' })
+  },
+
+  // Whether an answer is due: thinking or answering, or a dialog reopened while the phone was still answering
+  // (idle, last message is the question). Not after the user stopped the answer, or when it is complete.
+  expectingAnswer() {
+    if (this.state === 'thinking' || this.state === 'answering') return true
+    const n = this.messages.length
+    return this.state === 'idle' && n > 0 && this.messages[n - 1].r === 'u' && !this.messages[n - 1].err
   },
 
   onMessage(m) {
@@ -101,26 +130,41 @@ export default {
         }
         break
       case 'level':
-        this.setLevel(m.v || 0)
+        if (this.state === 'listening') {
+          this.setLevel(m.v || 0)
+          this.watch(SILENCE_LISTEN)
+        }
         break
       case 'heard':
+        if (this.state !== 'listening' && this.state !== 'finishing') break // late: the screen was left or stopped
         if (!m.final) {
           this.partial = m.x || ''
+          this.watch(this.state === 'finishing' ? SILENCE_FINISH : SILENCE_LISTEN)
         } else if (!m.x) {
           this.state = 'idle'
+          this.watch(0)
           this.fail('', this.$t('chat.notHeard'), 0)
         } else {
           this.partial = ''
           this.push({ r: 'u', x: m.x })
           this.state = 'thinking'
+          this.watch(SILENCE_ANSWER)
           this.scrollDown()
         }
         break
       case 'delta':
+        if (!this.expectingAnswer()) break // e.g. in flight when the answer was stopped
         this.state = 'answering'
+        this.watch(SILENCE_ANSWER)
         this.setAnswer(m.x || '', m.th || '', true)
         break
+      case 'state':
+        // Not linked (any more): the phone answers `listen` and the like with `state`, nothing else would end the wait.
+        if (!m.linked) this.leave()
+        break
       case 'done':
+        if (!this.expectingAnswer()) break
+        this.watch(0)
         this.setAnswer(m.x || '', m.th || '', false)
         this.state = 'idle'
         if (this.$app.$def.cache.haptics) vibrator.vibrate({ mode: 'short' })
@@ -134,7 +178,17 @@ export default {
     }
   },
 
+  leave() {
+    this.watch(0)
+    this.state = 'idle'
+    this.$app.$def.cache.linked = false
+    router.clear()
+    router.replace({ uri: '/pages/index' })
+  },
+
   onError(m) {
+    this.watch(0)
+    if (m.code === 'signed_out') return this.leave()
     const busy = this.state === 'thinking' || this.state === 'answering'
     if (busy && this.messages.length && this.messages[this.messages.length - 1].r === 'u') {
       this.messages.splice(this.messages.length - 1, 1, { r: 'u', x: this.messages[this.messages.length - 1].x, err: true })
@@ -207,17 +261,27 @@ export default {
     this.partial = ''
     this.setLevel(0)
     this.state = 'listening'
+    this.watch(SILENCE_LISTEN)
     if (this.$app.$def.cache.haptics) vibrator.vibrate({ mode: 'short' })
     this.$app.$def.voice.start(this.id)
   },
 
   finish() {
+    if (this.state === 'finishing') {
+      // A second tap: no answer to the first, leave the listening view (the phone is told to stop anyway).
+      this.watch(0)
+      this.$app.$def.voice.cancel(this.id)
+      this.state = 'idle'
+      return
+    }
     if (this.state !== 'listening') return
     this.state = 'finishing'
+    this.watch(SILENCE_FINISH)
     this.$app.$def.voice.stop(this.id)
   },
 
   stopAnswer() {
+    this.watch(0)
     this.$app.$def.voice.cancel(this.id)
     const n = this.messages.length
     if (n && this.messages[n - 1].p) {
