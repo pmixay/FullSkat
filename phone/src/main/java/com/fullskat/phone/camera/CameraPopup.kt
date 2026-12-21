@@ -1,7 +1,6 @@
 package com.fullskat.phone.camera
 
 import android.content.Context
-import android.media.MediaActionSound
 import android.net.Uri
 import android.provider.Settings
 import android.util.Log
@@ -130,8 +129,6 @@ fun CameraPopup(
         }, ContextCompat.getMainExecutor(context))
         onDispose { controller.unbind() }
     }
-    val sound = remember { MediaActionSound().apply { load(MediaActionSound.SHUTTER_CLICK) } }
-    DisposableEffect(Unit) { onDispose { sound.release() } }
 
     var flash by rememberSaveable { mutableStateOf(false) }
     var pending by remember { mutableIntStateOf(0) }
@@ -147,7 +144,6 @@ fun CameraPopup(
         },
         onShoot = {
             pending++
-            sound.play(MediaActionSound.SHUTTER_CLICK)
             takePhoto(context, controller,
                 onSaved = { uri -> pending--; currentOnShot(uri) },
                 onError = { pending--; currentOnFailed(CameraFailure.SHOT) },
