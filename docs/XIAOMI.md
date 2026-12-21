@@ -323,7 +323,7 @@ npm run build     # dist/com.fullskat.phone.debug.<version>.rpk (CI copies it in
   `python3 tools/emulator/patch_image.py` once (below), `node tools/emulator/vvd.js create` (`create lite` for the
   Redmi Watch 6 Lite's 410 × 502), `node tools/emulator/vvd.js start &`, and `tools/emulator/run.sh --sample`
   (builds the pages, installs them over adb and starts them linked with sample dialogs; without `--sample` it shows
-  the link screen). `node tools/emulator/vvd.js shot out.png` takes a screenshot, `tap x y` taps. There is no phone,
+  the link screen). `node tools/emulator/vvd.js shot out.png` takes a screenshot, `tap x y` taps, `swipe x y1 y2` drags. There is no phone,
   so the main page shows `send 1006`, the firmware's own "not connected" refusal.
 * The SDK's only watch image is built for a round 466 × 466 watch: whatever the screen, it sizes a quick app's root
   to 466 × 466, so on a 432 × 514 screen pages lay out 466 wide (cut off on the right) and 466 high (the bottom
