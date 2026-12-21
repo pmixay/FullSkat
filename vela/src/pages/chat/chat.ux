@@ -3,7 +3,7 @@
        left, its reasoning folded under "Thinking"), the half-circle mic on the bottom edge (a stop button while the
        answer arrives), an error chip, and the full-screen listening view with a ring that follows the voice. -->
   <stack class="page">
-    <scroll class="list" scroll-y="true" id="list">
+    <scroll class="list" scroll-y="true" id="list" ontouchmove="hold">
       <div class="column">
         <div class="top"></div>
         <div class="empty-row" if="{{ messages.length === 0 && state !== 'thinking' }}">
@@ -96,6 +96,7 @@ export default {
     if (this.state === 'listening' || this.state === 'finishing') this.state = 'idle'
     clearTimeout(this.errorTimer)
     clearTimeout(this.watchdog)
+    clearTimeout(this.scrollTimer)
   },
 
   // The phone is expected to say something within [ms] (see SILENCE_*); if not, it is offline for this screen.
@@ -126,6 +127,7 @@ export default {
       case 'messages':
         if (this.state === 'idle' || this.state === 'failed') {
           this.messages = (m.items || []).slice(-KEEP)
+          this.reading = false
           this.scrollDown()
         }
         break
@@ -149,6 +151,7 @@ export default {
           this.push({ r: 'u', x: m.x })
           this.state = 'thinking'
           this.watch(SILENCE_ANSWER)
+          this.reading = false
           this.scrollDown()
         }
         break
@@ -241,7 +244,13 @@ export default {
     const item = { r: 'a', x: text, th: thinking, p: pending, open: open }
     if (last && last.r === 'a' && last.p) this.messages.splice(n - 1, 1, item)
     else this.push(item)
-    this.scrollDown()
+    if (!this.reading) this.scrollDown()
+  },
+
+  // The user dragged the chat (reading back): the answer's next words no longer pull it to the end, until the next
+  // question or a reopened dialog.
+  hold() {
+    this.reading = true
   },
 
   toggleThinking(index) {
@@ -250,9 +259,15 @@ export default {
   },
 
   scrollDown() {
-    // A top beyond the end stops at the end: the newest message and the padding under it.
-    const list = this.$element('list')
-    if (list) list.scrollTo({ top: 100000, behavior: 'instant' })
+    // A top beyond the end stops at the end: the newest message and the padding under it. Once more when the layout
+    // has caught up with a change made just before (the first can stop short of the new end).
+    const go = () => {
+      const list = this.$element('list')
+      if (list) list.scrollTo({ top: 100000, behavior: 'instant' })
+    }
+    go()
+    clearTimeout(this.scrollTimer)
+    this.scrollTimer = setTimeout(go, 60)
   },
 
   listen() {
@@ -393,8 +408,10 @@ export default {
   height: 96px;
 }
 .bottom {
+  position: absolute;
+  left: 0;
+  bottom: 0;
   width: 100%;
-  height: 100%;
   flex-direction: column;
   justify-content: flex-end;
   align-items: center;
@@ -457,7 +474,6 @@ export default {
   justify-content: center;
   align-items: center;
   background-color: #121212;
-  padding: 0 48px;
 }
 .halo {
   position: absolute;
@@ -466,7 +482,7 @@ export default {
   width: 100%;
   height: 100%;
   border-style: solid;
-  border-radius: 110px;
+  border-radius: 80px;
 }
 .rim {
   position: absolute;
@@ -477,7 +493,7 @@ export default {
   border-width: 8px;
   border-style: solid;
   border-color: #ffb35c;
-  border-radius: 110px;
+  border-radius: 80px;
 }
 .partial {
   font-size: 38px;
@@ -486,6 +502,7 @@ export default {
   text-align: center;
   lines: 5;
   text-overflow: ellipsis;
+  margin: 0 48px;
 }
 .hint-text {
   color: #b8b3aa;

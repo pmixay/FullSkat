@@ -312,6 +312,10 @@ npm run build     # dist/com.fullskat.phone.debug.<version>.rpk (CI copies it in
   emulator). Layout is Yoga's: containers are rows unless `flex-direction: column`, and children shrink unless
   `flex-shrink: 0`, so every row sets it. The shared link and voice modules live in `src/app.ux`, so
   every page uses one connection (`this.$app.$def.link`).
+* Two layout traps, both seen on the emulator: a layer stacked over a `scroll` in a `stack` takes the drags meant for
+  the scroll even where it is empty, so layers over a list are only as big as what they show (the chat's mic strip
+  is `position: absolute; bottom: 0`); and an absolute child's `width: 100%` is the parent's width minus its
+  padding while `left: 0` is the padding's edge, so a full-screen ring sits in a parent without padding.
 * Icons come from the Wear app's own vector drawables: `node vela/tools/icons.js`, run from the repository root.
 * Look without a watch: `node vela/tools/preview.js <out dir>` renders the pages with their real styles at 432 × 514.
 * The real watch firmware in an emulator (QEMU ARM, no KVM needed), from `vela/`:

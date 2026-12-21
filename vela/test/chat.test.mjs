@@ -406,7 +406,7 @@ test('chat: toggleThinking flips one item and an answer update keeps it open', (
   assert.equal(p.vm.messages[1].open, false)
 })
 
-test('chat: scrolling: every delta calls scrollDown (documented: no way to see whether the user scrolled up)', () => {
+test('chat: scrolling: the answer follows to the end, and once more after the layout', () => {
   const p = chat()
   listening(p)
   p.receive({ t: 'heard', d: 'd1', x: 'q', final: true })
@@ -414,6 +414,25 @@ test('chat: scrolling: every delta calls scrollDown (documented: no way to see w
   for (let i = 0; i < 5; i++) p.receive({ t: 'delta', d: 'd1', x: 'a'.repeat(i + 1) })
   assert.equal(p.calls.scrolls.length - before, 5)
   assert.deepEqual(p.calls.scrolls[0], { top: 100000, behavior: 'instant' })
+  clock.tick(60)
+  assert.equal(p.calls.scrolls.length - before, 6) // the deferred one, once for the burst
+})
+
+test('chat: scrolling: a drag stops the answer pulling the chat to the end, until the next question', () => {
+  const p = chat()
+  listening(p)
+  p.receive({ t: 'heard', d: 'd1', x: 'q', final: true })
+  p.receive({ t: 'delta', d: 'd1', x: 'a' })
+  clock.tick(100)
+  p.vm.hold() // the user drags the list to read back
+  const before = p.calls.scrolls.length
+  p.receive({ t: 'delta', d: 'd1', x: 'ab' })
+  p.receive({ t: 'done', d: 'd1', x: 'abc' })
+  clock.tick(100)
+  assert.equal(p.calls.scrolls.length, before)
+  p.vm.listen()
+  p.receive({ t: 'heard', d: 'd1', x: 'q2', final: true })
+  assert.ok(p.calls.scrolls.length > before)
 })
 
 test('chat: haptics off: no vibration', () => {
