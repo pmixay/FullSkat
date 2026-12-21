@@ -286,10 +286,15 @@ npm run build     # dist/com.fullskat.phone.debug.<version>.rpk (CI copies it in
 * Look without a watch: `node vela/tools/preview.js <out dir>` renders the pages with their real styles at 432 × 514.
 * The real watch firmware in an emulator (QEMU ARM, no KVM needed), from `vela/`:
   `npx aiot initEmulatorEnv` once (downloads the SDK and the `vela-miwear-watch-5.0` image to `~/.vela/sdk`), then
-  `node tools/emulator/vvd.js create`, `node tools/emulator/vvd.js start &`, and `tools/emulator/run.sh --sample`
+  `python3 tools/emulator/patch_image.py` once (below), `node tools/emulator/vvd.js create` (`create lite` for the
+  Redmi Watch 6 Lite's 410 × 502), `node tools/emulator/vvd.js start &`, and `tools/emulator/run.sh --sample`
   (builds the pages, installs them over adb and starts them linked with sample dialogs; without `--sample` it shows
   the link screen). `node tools/emulator/vvd.js shot out.png` takes a screenshot, `tap x y` taps. There is no phone,
-  so the main page shows `send 1006`, the firmware's own "not connected" refusal. The emulator lays pages out at
-  466 px wide, wider than the 432 px screen; the watch does not.
+  so the main page shows `send 1006`, the firmware's own "not connected" refusal.
+* The SDK's only watch image is built for a round 466 × 466 watch: whatever the screen, it sizes a quick app's root
+  to 466 × 466, so on a 432 × 514 screen pages lay out 466 wide (cut off on the right) and 466 high (the bottom
+  48 px missing). `patch_image.py` copies the image to `vela-miwear-watch-5.0-432x514` (or `-410x502`) with that
+  root and the system's screen size set to the watch's; pages then fill the screen as on the watch. The watch face
+  stays the round image's.
 * Phone side tests: `./gradlew :phone:testDebugUnitTest --tests 'com.fullskat.phone.xiaomi.*'`. Screenshots of the
   setup: `PhoneScreenshotTest.xiaomi_*`.
