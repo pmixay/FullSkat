@@ -55,7 +55,7 @@ class XiaomiBridge(private val container: PhoneContainer) {
     val store = XiaomiStore(container.appContext)
     private val context: Context = container.appContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val mic = HeadsetMic(context)
+    private val mic = HeadsetMic(context, log = ::log)
 
     private val _status = MutableStateFlow(Status())
     val status: StateFlow<Status> = _status.asStateFlow()

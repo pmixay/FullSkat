@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
@@ -636,6 +637,52 @@ val area = PI * r * r // 28.27
         compose.onNodeWithContentDescription("Attach images").performClick()
         settle()
         captureScreen("24_attach_menu")
+    }
+
+    /** The in-app camera over a chat: two shots already in the message, then the message full (5 of 5). */
+    @Test fun camera_popup() = cameraShot("26_camera_popup", 2)
+
+    @Test fun camera_popup_full() = cameraShot("26b_camera_full", 5)
+
+    private fun cameraShot(name: String, photos: Int) {
+        seedSession()
+        val id = seedChat()
+        val vm = ChatViewModel(app, id)
+        val colors = listOf(0xFF6B8E23, 0xFF2B4C7E, 0xFF8E2341, 0xFF23768E, 0xFF8E7A23)
+        val uris = (0 until photos).map { i -> Uri.fromFile(cacheImage("cam_$i.jpg", 300, 400, colors[i].toInt(), 0xFF101010.toInt())) }
+        // A full message cannot open the camera (the attach button is off): the last photo comes while it is open.
+        vm.addImages(uris.take(minOf(photos, ChatViewModel.MAX_IMAGES - 1)))
+        org.robolectric.Shadows.shadowOf(ApplicationProvider.getApplicationContext<android.app.Application>())
+            .grantPermissions(android.Manifest.permission.CAMERA)
+        shot(name) {
+            CompositionLocalProvider(com.fullskat.phone.camera.LocalViewfinderStandIn provides { m -> ViewfinderScene(m) }) {
+                ChatScreen(vm, {}, {})
+            }
+        }
+        compose.onNodeWithContentDescription("Attach images").performClick()
+        settle()
+        compose.onNodeWithText("Camera").performClick()
+        settle()
+        vm.addImages(uris)
+        settle()
+        captureScreen(name)
+    }
+
+    /** A stand-in for the camera's picture: a sheet of paper on a desk. */
+    @Composable
+    private fun ViewfinderScene(modifier: Modifier) {
+        androidx.compose.foundation.Canvas(modifier.background(androidx.compose.ui.graphics.Color(0xFF3B342C))) {
+            val w = size.width
+            val h = size.height
+            rotate(-4f) {
+                drawRect(androidx.compose.ui.graphics.Color(0xFFEDE8DF), topLeft = androidx.compose.ui.geometry.Offset(w * 0.18f, h * 0.12f),
+                    size = androidx.compose.ui.geometry.Size(w * 0.64f, h * 0.64f))
+                for (i in 0 until 5) {
+                    drawRect(androidx.compose.ui.graphics.Color(0xFF2B3A67), topLeft = androidx.compose.ui.geometry.Offset(w * 0.24f, h * (0.18f + i * 0.07f)),
+                        size = androidx.compose.ui.geometry.Size(w * (0.5f - (i % 3) * 0.08f), h * 0.012f))
+                }
+            }
+        }
     }
 
     @Test fun dialog_menu() {

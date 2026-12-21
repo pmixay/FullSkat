@@ -258,7 +258,7 @@ Images a user attaches to a message (from the gallery or the camera).
 * `GET /v1/attachments/{id}` → the JPEG; `?size=thumb` → the thumbnail (`?size=full` or no `size`: the
   image; any other value is `400`). Only devices of the owner may read it (`404 not_found` otherwise).
   `Cache-Control: private, max-age=31536000, immutable`.
-* An attachment can be used by messages of its owner; at most 4 per message, each once. A message lists
+* An attachment can be used by messages of its owner; at most 5 per message, each once. A message lists
   them as `{"id", "mime", "width", "height"}`. The server sends the images of the newest 2 user messages
   that have any to the model (base64, in each provider's own format), so pick a model that can see; older
   images are replaced by the text `[image]` in the history. An upload no message uses stays until it is

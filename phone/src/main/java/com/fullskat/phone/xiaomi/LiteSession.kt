@@ -14,7 +14,11 @@ import com.fullskat.phone.ui.plainText
 import com.fullskat.phone.ui.providerGroups
 import com.fullskat.phone.ui.providerName
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
@@ -113,14 +117,17 @@ class LiteSession(
     }
 
     private fun listen(requested: String) {
-        listening?.cancel()
+        val previous = listening
         listening = scope.launch {
-            if (!linked()) return@launch sendState()
-            val dialogId = requested.ifEmpty { core.sync.newDialog().also { send("t" to "opened", "d" to it) } }
-            var lastLevel = 0L
-            var lastPartial = 0L
-            val heard = try {
-                mic.listen(
+            // The earlier one releases the call audio route first, so its cleanup cannot undo this one's.
+            previous?.cancelAndJoin()
+            var dialogId = requested
+            try {
+                if (!linked()) return@launch sendState()
+                dialogId = requested.ifEmpty { core.sync.newDialog().also { send("t" to "opened", "d" to it) } }
+                var lastLevel = 0L
+                var lastPartial = 0L
+                val heard = mic.listen(
                     watchAddress,
                     onPartial = { text ->
                         val now = System.currentTimeMillis()
@@ -137,18 +144,21 @@ class LiteSession(
                         }
                     },
                 )
-            } catch (e: HeadsetMic.Failure) {
-                log("mic: ${e.code}")
-                when (e.code) {
-                    HeadsetMic.NO_MIC -> send("t" to "error", "d" to dialogId, "code" to "no_mic", "x" to null)
-                    // The watch shows the text of a "voice" error as it is.
-                    HeadsetMic.NO_MODEL -> send("t" to "error", "d" to dialogId, "code" to "voice", "x" to ctx.getString(R.string.lite_no_speech_model))
-                    else -> send("t" to "error", "d" to dialogId, "code" to "voice", "x" to null)
+                send("t" to "heard", "d" to dialogId, "x" to heard, "final" to true)
+                if (heard.isNotBlank()) ask(dialogId, heard)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                // Whatever went wrong, the watch must leave "listening": it gets an error, and Details says why.
+                val f = e as? HeadsetMic.Failure
+                log("mic: ${f?.code ?: "error"} - ${f?.detail ?: e}")
+                withContext(NonCancellable) {
+                    runCatching {
+                        val (code, text) = micError(e, ctx::getString)
+                        send("t" to "error", "d" to dialogId, "code" to code, "x" to text)
+                    }
                 }
-                return@launch
             }
-            send("t" to "heard", "d" to dialogId, "x" to heard, "final" to true)
-            if (heard.isNotBlank()) ask(dialogId, heard)
         }
     }
 
@@ -255,6 +265,16 @@ class LiteSession(
     }
 
     companion object {
+        /** The watch's `error` for a failed listen: its code and the text it shows (a "voice" error shows [text] as it is). */
+        fun micError(e: Throwable, text: (Int) -> String): Pair<String, String?> {
+            val f = e as? HeadsetMic.Failure
+            return when (f?.code) {
+                HeadsetMic.NO_MIC -> "no_mic" to null
+                HeadsetMic.NO_MODEL -> "voice" to text(R.string.lite_no_speech_model)
+                else -> "voice" to (f?.watchText ?: text(R.string.lite_mic_error))
+            }
+        }
+
         const val DIALOGS = 20
         const val MESSAGES = 8
         const val ANSWER = 1200

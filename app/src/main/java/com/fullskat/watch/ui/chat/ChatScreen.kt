@@ -303,8 +303,10 @@ private fun MessageRow(m: MessageEntity, text: String, thinking: String) {
             val images = remember(m.attachments) { m.attachmentList }
             if (images.isNotEmpty()) {
                 Row(Modifier.padding(bottom = 3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    for (ref in images.take(4)) {
-                        AttachmentImage(ref, thumb = true, modifier = Modifier.size(if (images.size == 1) 92.dp else 44.dp).clip(RoundedCornerShape(10.dp)))
+                    // Up to 5 per message: five 44 dp thumbnails would run off the round screen, so they shrink.
+                    val side = when (images.size) { 1 -> 92.dp; in 2..4 -> 44.dp; else -> 32.dp }
+                    for (ref in images.take(5)) {
+                        AttachmentImage(ref, thumb = true, modifier = Modifier.size(side).clip(RoundedCornerShape(if (side < 40.dp) 8.dp else 10.dp)))
                     }
                 }
             }

@@ -193,6 +193,19 @@ async def test_images_of_the_recent_turns_reach_the_model(client: AsyncClient, a
     assert sent[4]["images"][0] == ChatImage(base64.b64encode(stored.read_bytes()).decode())
 
 
+async def test_a_message_takes_at_most_five_images(client: AsyncClient, app: FastAPI) -> None:
+    token = await token_for(client)
+    ids = [(await upload(client, token, jpeg_bytes(color=(i * 40, 0, 0)))).json()["id"] for i in range(6)]
+    app.state.llm = FakeLLM(deltas=["ok"])
+    six = await client.post("/v1/chat", json=chat_body("six", message_id="m6", answer_id="a6", attachments=ids),
+                            headers=bearer(token))
+    assert six.status_code == 400, six.text
+    five = await client.post("/v1/chat", json=chat_body("five", message_id="m5", answer_id="a5", attachments=ids[:5]),
+                             headers=bearer(token))
+    assert five.status_code == 200, five.text
+    assert len(app.state.llm.requests[-1][0][-1]["images"]) == 5
+
+
 def _user(app: FastAPI, token: str) -> str:
     from fullskat_server.auth import token_hash
 

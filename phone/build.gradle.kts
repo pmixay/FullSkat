@@ -257,6 +257,10 @@ dependencies {
     implementation(libs.jsch)
     // Speech recognition with GigaAM-v4 (downloaded in Settings, see tools/gigaam): ONNX Runtime runs its streaming graphs.
     implementation(libs.onnxruntime.android)
+    // The in-app camera (the popup above the composer): CameraX with its controller and preview view.
+    implementation(libs.camerax.camera2)
+    implementation(libs.camerax.lifecycle)
+    implementation(libs.camerax.view)
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation(libs.junit)

@@ -198,9 +198,12 @@ watch (`FakeWatchTest`).
 * **Details** on the setup screen shows the link log: `watch 20/6: FullSkat Lite started, answered connected`, every
   message from the watch (`watch 20/9: hello`) and to it (`to watch: state linked=true`), and any other quick-app
   command in full (`quick app 20/x: {…}`), which is how a firmware that differs shows up.
-* **On the watch**, when a send fails or the link reports a problem, the main page says "The phone doesn't hear this
-  watch" with the codes (`send 1006, diag 1001, closed`): the `fail` code of `interconnect.send`, the result of
-  `interconnect.diagnosis` (run when nothing has been sent yet) and whether the link is open.
+* **On the watch**, when sends keep failing for 10 s or the link reports a problem, the main page says "The phone
+  doesn't hear this watch" with the codes (`send 1006, diag 1001, closed`): the `fail` code of
+  `interconnect.send`, the result of `interconnect.diagnosis` (run when nothing has been sent yet) and whether the
+  link is open. A refused send in the first seconds is normal (the 20/7 answer is still on its way) and is not
+  shown: refused messages are sent again every 2 s and as soon as a message from the phone arrives, and dropped
+  after 15 s (a late `listen` would open the microphone for nobody; `cancel` drops a waiting `listen` or `stop`).
 
 ## Messages between FullSkat Lite and the phone (`vela/src/common/link.js` ↔ `LiteSession`)
 
@@ -233,13 +236,23 @@ Each message is one small JSON object with a type `t`. Unknown types are ignored
 
 Web search and drawings are not settings: they are always on, as in the other apps.
 
+The watch cannot tell a lost message from a slow phone, so the chat page gives up on its own when the phone stays
+silent: 15 s after `listen` without `level` or `heard` (each restarts the wait), 25 s after `stop`, and 120 s
+without a `delta` while an answer is due. It then sends `cancel`, shows the offline error and returns to the mic.
+A second tap while the words are being recognised also cancels. Messages that arrive after the turn ended
+(`level`, `heard`, `delta`, `done` for a listen or answer that was cancelled) are ignored, and `state` with
+`linked: false` (the phone's answer to `listen` from an unlinked watch) or a `signed_out` error returns to the
+link screen.
+
 ## The microphone: the headset way
 
 The Redmi Watch 6 answers calls itself. To the phone it is a Bluetooth hands-free (HFP) headset, which is how the dialer
 and the call recorder use its microphone. FullSkat does the same (`HeadsetMic`):
 
-1. On `listen`, the phone routes call audio to the watch: `AudioManager.setCommunicationDevice(<the watch's SCO
-   device>)`, and waits until the route is up.
+1. On `listen`, the phone routes call audio to the watch: `AudioManager.mode = MODE_IN_COMMUNICATION`,
+   `setCommunicationDevice(<the watch's SCO device>)` (matched by its address, else a name with "watch", else the only
+   SCO device), and waits until the route is up; if it never reports, the older `startBluetoothSco` is tried once.
+   The mode and the route are restored afterwards, also when listening fails or is cancelled.
 2. The phone records the watch microphone itself (`AudioCapture`, VOICE_COMMUNICATION, 16 kHz, the watch's SCO
    device preferred), sends the voice level to the watch and recognises the sound with GigaAM-v4 on the phone
    (`GigaAmSpeech`), as the phone's dictation does. Without the model downloaded (Settings → Speech recognition) the
@@ -250,6 +263,23 @@ and the call recorder use its microphone. FullSkat does the same (`HeadsetMic`):
 
 The watch must stay connected for calls in the phone's Bluetooth settings (the default after pairing with Mi
 Fitness).
+
+**When it fails**, the watch always gets an `error` (it never stays on "listening"), and Details on the setup screen
+gets one `mic:` line that says why, ending with what the phone saw (`watch=<address>, SCO=[type 'name' address],
+other=[…], route=…, mode=…, scoOn=…, micPermission=…`):
+
+| Details line | The watch shows | Meaning |
+|---|---|---|
+| `mic: no_mic - no Bluetooth call audio (SCO) device is offered` | "No microphone. Connect the watch to the phone for calls" | The phone sees no call audio from the watch: it is not connected for calls in Bluetooth settings, or does not offer it. |
+| `mic: no_mic - several SCO devices, none is the watch` | the same | Other headsets are connected; the line lists them. |
+| `mic: mic_route - setCommunicationDevice(…) returned false` | "The phone refused the watch's call audio" | The system refused the route (a call or another app holds it). |
+| `mic: mic_route - route to … did not come up` | "The watch's call audio did not start" | The watch is listed, but the call audio link never started. |
+| `mic: mic_silent` | "The microphone gave only silence: open FullSkat on the phone once" | The recording was all zeros: Android gives silence to a background service without the microphone type (see `service:` lines), or the link carries no sound. |
+| `mic: mic_record` / `mic: mic_error` | "The microphone could not record" / "Microphone error" | An exception, named in the line. |
+| `mic: voice_no_permission` | "FullSkat has no microphone permission on the phone" | Allow the microphone for FullSkat on the phone. |
+
+`service: microphone type refused` or `service: no microphone permission` says the background service runs
+without the microphone; opening FullSkat on the phone once restarts it with it.
 
 **Background:** `LiteBridgeService` is a foreground service of types `connectedDevice|microphone`. Started while the app
 is on screen (from the setup screen), it keeps microphone access when the app is later closed. If the system restarts
@@ -282,14 +312,23 @@ npm run build     # dist/com.fullskat.phone.debug.<version>.rpk (CI copies it in
   emulator). Layout is Yoga's: containers are rows unless `flex-direction: column`, and children shrink unless
   `flex-shrink: 0`, so every row sets it. The shared link and voice modules live in `src/app.ux`, so
   every page uses one connection (`this.$app.$def.link`).
+* Two layout traps, both seen on the emulator: a layer stacked over a `scroll` in a `stack` takes the drags meant for
+  the scroll even where it is empty, so layers over a list are only as big as what they show (the chat's mic strip
+  is `position: absolute; bottom: 0`); and an absolute child's `width: 100%` is the parent's width minus its
+  padding while `left: 0` is the padding's edge, so a full-screen ring sits in a parent without padding.
 * Icons come from the Wear app's own vector drawables: `node vela/tools/icons.js`, run from the repository root.
 * Look without a watch: `node vela/tools/preview.js <out dir>` renders the pages with their real styles at 432 × 514.
 * The real watch firmware in an emulator (QEMU ARM, no KVM needed), from `vela/`:
   `npx aiot initEmulatorEnv` once (downloads the SDK and the `vela-miwear-watch-5.0` image to `~/.vela/sdk`), then
-  `node tools/emulator/vvd.js create`, `node tools/emulator/vvd.js start &`, and `tools/emulator/run.sh --sample`
+  `python3 tools/emulator/patch_image.py` once (below), `node tools/emulator/vvd.js create` (`create lite` for the
+  Redmi Watch 6 Lite's 410 × 502), `node tools/emulator/vvd.js start &`, and `tools/emulator/run.sh --sample`
   (builds the pages, installs them over adb and starts them linked with sample dialogs; without `--sample` it shows
-  the link screen). `node tools/emulator/vvd.js shot out.png` takes a screenshot, `tap x y` taps. There is no phone,
-  so the main page shows `send 1006`, the firmware's own "not connected" refusal. The emulator lays pages out at
-  466 px wide, wider than the 432 px screen; the watch does not.
+  the link screen). `node tools/emulator/vvd.js shot out.png` takes a screenshot, `tap x y` taps, `swipe x y1 y2` drags. There is no phone,
+  so the main page shows `send 1006`, the firmware's own "not connected" refusal.
+* The SDK's only watch image is built for a round 466 × 466 watch: whatever the screen, it sizes a quick app's root
+  to 466 × 466, so on a 432 × 514 screen pages lay out 466 wide (cut off on the right) and 466 high (the bottom
+  48 px missing). `patch_image.py` copies the image to `vela-miwear-watch-5.0-432x514` (or `-410x502`) with that
+  root and the system's screen size set to the watch's; pages then fill the screen as on the watch. The watch face
+  stays the round image's.
 * Phone side tests: `./gradlew :phone:testDebugUnitTest --tests 'com.fullskat.phone.xiaomi.*'`. Screenshots of the
   setup: `PhoneScreenshotTest.xiaomi_*`.

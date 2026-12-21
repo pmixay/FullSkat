@@ -1,10 +1,7 @@
 package com.fullskat.phone.ui.chat
 
 import android.Manifest
-import android.content.ActivityNotFoundException
-import android.content.Context
 import android.content.pm.PackageManager
-import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -58,6 +55,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import com.fullskat.phone.camera.CameraFailure
+import com.fullskat.phone.camera.CameraPopup
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
@@ -67,7 +67,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fullskat.core.net.AttachmentRef
 import com.fullskat.core.net.MessageStatus
@@ -81,7 +80,6 @@ import com.fullskat.phone.ui.ModelMenu
 import com.fullskat.phone.ui.RenameDialog
 import com.fullskat.phone.ui.modelDisplayName
 import kotlinx.coroutines.launch
-import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -154,10 +152,15 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onImage: (AttachmentRef) -
     val remaining = ChatViewModel.MAX_IMAGES - vm.images.size
     val pickMany = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(ChatViewModel.MAX_IMAGES)) { vm.addImages(it) }
     val pickOne = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { vm.addImages(listOf(it)) } }
-    var cameraUri by rememberSaveable { mutableStateOf<Uri?>(null) }
-    val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        cameraUri?.let { if (ok) vm.addImages(listOf(it)) }
-        cameraUri = null
+    // The in-app camera: a popup above the composer (back camera only), each shot attached at once.
+    var cameraOpen by rememberSaveable { mutableStateOf(false) }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val openCamera = {
+        keyboard?.hide()
+        cameraOpen = true
+    }
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) openCamera() else scope.launch { snackbar.showSnackbar(resources.getString(R.string.err_camera_permission)) }
     }
 
     // ---------------------------------------------------------------- the list follows the end until the user scrolls away
@@ -245,18 +248,15 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onImage: (AttachmentRef) -
                         if (remaining >= 2) pickMany.launch(request) else pickOne.launch(request)
                     },
                     onCamera = {
-                        val uri = newCameraUri(context)
-                        cameraUri = uri
-                        try {
-                            takePicture.launch(uri)
-                        } catch (e: ActivityNotFoundException) {
-                            cameraUri = null
-                            scope.launch { snackbar.showSnackbar(resources.getString(R.string.err_no_camera)) }
-                        }
+                        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                        if (granted) openCamera() else cameraPermission.launch(Manifest.permission.CAMERA)
                     },
                     onAction = {
                         when (action) {
-                            ComposerAction.SEND -> if (mic == MicState.IDLE && vm.send()) follow = true
+                            ComposerAction.SEND -> if (mic == MicState.IDLE && vm.send()) {
+                                follow = true
+                                cameraOpen = false
+                            }
                             ComposerAction.STOP -> vm.stop()
                         }
                     },
@@ -308,6 +308,19 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onImage: (AttachmentRef) -
                 ) {
                     Icon(Icons.Default.KeyboardArrowDown, contentDescription = stringResource(R.string.scroll_to_latest))
                 }
+            }
+            if (cameraOpen) {
+                CameraPopup(
+                    shots = vm.images,
+                    max = ChatViewModel.MAX_IMAGES,
+                    onShot = vm::addCameraShot,
+                    onClose = { cameraOpen = false },
+                    onFailed = { failure ->
+                        if (failure == CameraFailure.NO_CAMERA) cameraOpen = false
+                        val text = if (failure == CameraFailure.NO_CAMERA) R.string.err_no_camera else R.string.err_camera_shot
+                        scope.launch { snackbar.showSnackbar(resources.getString(text)) }
+                    },
+                )
             }
         }
     }
@@ -370,9 +383,3 @@ private fun voiceErrorText(error: VoiceError): Int = when (error) {
     VoiceError.OTHER -> R.string.err_speech
 }
 
-/** A file in cache/camera/ for the camera app to write into, shared with it through the FileProvider. */
-private fun newCameraUri(context: Context): Uri {
-    val dir = File(context.cacheDir, "camera").apply { mkdirs() }
-    val file = File(dir, "IMG_${System.currentTimeMillis()}.jpg")
-    return FileProvider.getUriForFile(context, "${context.packageName}.files", file)
-}

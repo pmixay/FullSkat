@@ -57,6 +57,10 @@ class SettingsViewModel(private val app: PhoneContainer) : ViewModel() {
     /** Brief answers on or off for the account (the server adds "Keep your answers brief." to the system prompt). */
     fun setBrief(on: Boolean) = viewModelScope.launch { core.sync.putPrefs(Prefs(brief = on)) }
 
+    /** Photos taken in the app also go to the gallery (Pictures/FullSkat); this phone only, on by default. */
+    val saveToGallery: StateFlow<Boolean> = app.photoPrefs.saveToGallery
+    fun setSaveToGallery(on: Boolean) = app.photoPrefs.setSaveToGallery(on)
+
 
 
 
