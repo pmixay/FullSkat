@@ -121,6 +121,12 @@
     <string name="speech_delete_q">Delete the speech model?</string>
     <string name="speech_delete_desc">Voice input on the phone and Better transcription on the watch stop working until you download it again.</string>
     <string name="lite_no_speech_model">Download the speech model on the phone: FullSkat → Settings → Speech recognition</string>
+    <string name="lite_mic_no_permission">FullSkat has no microphone permission on the phone</string>
+    <string name="lite_mic_refused">The phone refused the watch\'s call audio</string>
+    <string name="lite_mic_no_route">The watch\'s call audio did not start</string>
+    <string name="lite_mic_silent">The microphone gave only silence: open FullSkat on the phone once</string>
+    <string name="lite_mic_record">The microphone could not record</string>
+    <string name="lite_mic_error">Microphone error</string>
     <string name="err_no_camera">This phone has no back camera</string>
     <string name="err_camera_permission">Allow camera access to take photos</string>
     <string name="err_camera_shot">The photo could not be taken</string>

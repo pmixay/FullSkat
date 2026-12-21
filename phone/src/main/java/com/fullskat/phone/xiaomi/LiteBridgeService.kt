@@ -67,6 +67,7 @@ class LiteBridgeService : Service() {
     private fun goForeground(name: String): Boolean {
         val mic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+        if (!mic) PhoneApp.container(this).xiaomi.log("service: no microphone permission, the watch microphone cannot be used")
         if (mic) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         val n = notification(name, XiaomiBridge.Phase.CONNECTING)
         return try {
@@ -75,6 +76,7 @@ class LiteBridgeService : Service() {
         } catch (e: Exception) {
             // Started from the background without the right to the microphone: the link alone still works (questions
             // need the phone app opened once, which restarts this with the microphone).
+            PhoneApp.container(this).xiaomi.log("service: microphone type refused ($e); questions need the app opened once")
             if (types == ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE) return false
             runCatching { ServiceCompat.startForeground(this, NOTIFICATION, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE) }.isSuccess
         }

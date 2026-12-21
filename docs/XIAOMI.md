@@ -249,8 +249,10 @@ link screen.
 The Redmi Watch 6 answers calls itself. To the phone it is a Bluetooth hands-free (HFP) headset, which is how the dialer
 and the call recorder use its microphone. FullSkat does the same (`HeadsetMic`):
 
-1. On `listen`, the phone routes call audio to the watch: `AudioManager.setCommunicationDevice(<the watch's SCO
-   device>)`, and waits until the route is up.
+1. On `listen`, the phone routes call audio to the watch: `AudioManager.mode = MODE_IN_COMMUNICATION`,
+   `setCommunicationDevice(<the watch's SCO device>)` (matched by its address, else a name with "watch", else the only
+   SCO device), and waits until the route is up; if it never reports, the older `startBluetoothSco` is tried once.
+   The mode and the route are restored afterwards, also when listening fails or is cancelled.
 2. The phone records the watch microphone itself (`AudioCapture`, VOICE_COMMUNICATION, 16 kHz, the watch's SCO
    device preferred), sends the voice level to the watch and recognises the sound with GigaAM-v4 on the phone
    (`GigaAmSpeech`), as the phone's dictation does. Without the model downloaded (Settings → Speech recognition) the
@@ -261,6 +263,23 @@ and the call recorder use its microphone. FullSkat does the same (`HeadsetMic`):
 
 The watch must stay connected for calls in the phone's Bluetooth settings (the default after pairing with Mi
 Fitness).
+
+**When it fails**, the watch always gets an `error` (it never stays on "listening"), and Details on the setup screen
+gets one `mic:` line that says why, ending with what the phone saw (`watch=<address>, SCO=[type 'name' address],
+other=[…], route=…, mode=…, scoOn=…, micPermission=…`):
+
+| Details line | The watch shows | Meaning |
+|---|---|---|
+| `mic: no_mic - no Bluetooth call audio (SCO) device is offered` | "No microphone. Connect the watch to the phone for calls" | The phone sees no call audio from the watch: it is not connected for calls in Bluetooth settings, or does not offer it. |
+| `mic: no_mic - several SCO devices, none is the watch` | the same | Other headsets are connected; the line lists them. |
+| `mic: mic_route - setCommunicationDevice(…) returned false` | "The phone refused the watch's call audio" | The system refused the route (a call or another app holds it). |
+| `mic: mic_route - route to … did not come up` | "The watch's call audio did not start" | The watch is listed, but the call audio link never started. |
+| `mic: mic_silent` | "The microphone gave only silence: open FullSkat on the phone once" | The recording was all zeros: Android gives silence to a background service without the microphone type (see `service:` lines), or the link carries no sound. |
+| `mic: mic_record` / `mic: mic_error` | "The microphone could not record" / "Microphone error" | An exception, named in the line. |
+| `mic: voice_no_permission` | "FullSkat has no microphone permission on the phone" | Allow the microphone for FullSkat on the phone. |
+
+`service: microphone type refused` or `service: no microphone permission` says the background service runs
+without the microphone; opening FullSkat on the phone once restarts it with it.
 
 **Background:** `LiteBridgeService` is a foreground service of types `connectedDevice|microphone`. Started while the app
 is on screen (from the setup screen), it keeps microphone access when the app is later closed. If the system restarts

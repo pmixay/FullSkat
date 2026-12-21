@@ -119,6 +119,12 @@
     <string name="speech_delete_q">Удалить модель распознавания?</string>
     <string name="speech_delete_desc">Голосовой ввод на телефоне и «Лучшее распознавание» на часах не будут работать, пока вы не скачаете её снова.</string>
     <string name="lite_no_speech_model">Скачайте модель распознавания на телефоне: FullSkat → Настройки → Распознавание речи</string>
+    <string name="lite_mic_no_permission">У FullSkat на телефоне нет доступа к микрофону</string>
+    <string name="lite_mic_refused">Телефон не дал звук звонка с часов</string>
+    <string name="lite_mic_no_route">Звук звонка с часов не включился</string>
+    <string name="lite_mic_silent">Микрофон дал только тишину: откройте FullSkat на телефоне</string>
+    <string name="lite_mic_record">Микрофон не смог записать</string>
+    <string name="lite_mic_error">Ошибка микрофона</string>
     <string name="err_no_camera">На телефоне нет основной камеры</string>
     <string name="err_camera_permission">Разрешите доступ к камере, чтобы снимать</string>
     <string name="err_camera_shot">Не удалось сделать снимок</string>
