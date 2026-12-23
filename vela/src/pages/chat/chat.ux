@@ -85,7 +85,7 @@ export default {
   onShow() {
     const link = this.$app.$def.link
     link.listen((m) => this.onMessage(m))
-    if (this.id) link.send({ t: 'open', d: this.id })
+    this.load()
     // The error chip's timer is stopped while hidden: start it again, so the chip does not stay for ever.
     if (this.error) this.fail(this.errorTitle, this.error, this.wait)
   },
@@ -97,6 +97,12 @@ export default {
     clearTimeout(this.errorTimer)
     clearTimeout(this.watchdog)
     clearTimeout(this.scrollTimer)
+  },
+
+  // Asks the phone for this dialog's messages (a new dialog has none yet).
+  load() {
+    this.loaded = false
+    if (this.id) this.$app.$def.link.send({ t: 'open', d: this.id })
   },
 
   // The phone is expected to say something within [ms] (see SILENCE_*); if not, it is offline for this screen.
@@ -111,11 +117,11 @@ export default {
   },
 
   // Whether an answer is due: thinking or answering, or a dialog reopened while the phone was still answering
-  // (idle, last message is the question). Not after the user stopped the answer, or when it is complete.
+  // or was away (no turn on this screen, last message is the question). Not after the user stopped the answer, or when it is complete.
   expectingAnswer() {
     if (this.state === 'thinking' || this.state === 'answering') return true
     const n = this.messages.length
-    return this.state === 'idle' && n > 0 && this.messages[n - 1].r === 'u' && !this.messages[n - 1].err
+    return (this.state === 'idle' || this.state === 'failed') && n > 0 && this.messages[n - 1].r === 'u' && !this.messages[n - 1].err
   },
 
   onMessage(m) {
@@ -125,6 +131,7 @@ export default {
         this.id = m.d
         break
       case 'messages':
+        this.loaded = true
         if (this.state === 'idle' || this.state === 'failed') {
           this.messages = (m.items || []).slice(-KEEP)
           this.reading = false
@@ -164,6 +171,12 @@ export default {
       case 'state':
         // Not linked (any more): the phone answers `listen` and the like with `state`, nothing else would end the wait.
         if (!m.linked) this.leave()
+        // The phone speaks, but this dialog's messages never came: asked while the link was down, and dropped.
+        else if (!this.loaded) this.load()
+        break
+      case 'open':
+        // The link is back: what happened meanwhile (or everything, if the first `open` was lost) is on the phone.
+        this.load()
         break
       case 'done':
         if (!this.expectingAnswer()) break

@@ -37,11 +37,13 @@ fun Flow<AudioFrame>.untilEndpoint(
 /**
  * 16 kHz mono PCM16 capture in 100 ms frames. The microphone is opened only while the
  * returned flow is collected and released as soon as collection stops. [source] and [device] pick the microphone:
- * the default one for dictation, or (the phone, for a Xiaomi watch) a Bluetooth headset's call audio.
+ * the default one for dictation, or (the phone, for a Xiaomi watch) a Bluetooth headset's (an input device: Android
+ * ignores any other). [onRouted] hears which one really records, once the first sound arrives.
  */
 class AudioCapture(
     private val source: Int = MediaRecorder.AudioSource.VOICE_RECOGNITION,
     private val device: AudioDeviceInfo? = null,
+    private val onRouted: ((AudioDeviceInfo?) -> Unit)? = null,
 ) {
     companion object {
         const val SAMPLE_RATE = 16_000
@@ -77,6 +79,7 @@ class AudioCapture(
         try {
             record.startRecording()
             val buf = ByteArray(FRAME_BYTES)
+            var first = true
             while (true) {
                 var filled = 0
                 while (filled < FRAME_BYTES) {
@@ -84,6 +87,8 @@ class AudioCapture(
                     if (n < 0) throw IllegalStateException("AudioRecord read error $n")
                     filled += n
                 }
+                if (first) onRouted?.invoke(record.routedDevice)
+                first = false
                 emit(AudioFrame(buf.copyOf(), rms(buf)))
             }
         } finally {

@@ -101,6 +101,18 @@ test('link: at most 4 refused messages wait; stale ones are dropped; cancel repl
   assert.equal(ic.sent.filter((m) => m.t === 'listen').length, 0)
 })
 
+test('link: the same message asked again while it waits is sent once', () => {
+  const { ic, link } = setup()
+  ic.mode = 'fail'
+  link.send({ t: 'open', d: 'a' })
+  clock.tick(1000)
+  link.send({ t: 'open', d: 'a' })
+  link.send({ t: 'open', d: 'b' })
+  ic.mode = 'ok'
+  ic.open()
+  assert.deepEqual(ic.sent.map((m) => m.d), ['a', 'b'])
+})
+
 // --- index page with the real link -------------------------------------------------------------------------------
 
 function indexWithLink() {

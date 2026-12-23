@@ -125,7 +125,10 @@ export function send(message) {
   if (message && message.t === 'cancel') {
     for (let i = queue.length - 1; i >= 0; i--) if (/"t":"(listen|stop)"/.test(queue[i].data)) queue.splice(i, 1)
   }
-  attempt(JSON.stringify(message))
+  const data = JSON.stringify(message)
+  // The same message still waiting (a page asked again): only the new one stays.
+  for (let i = queue.length - 1; i >= 0; i--) if (queue[i].data === data) queue.splice(i, 1)
+  attempt(data)
 }
 
 /** Whether the phone app answers: 0 ok, 1001 not installed, 204 timeout (see Vela interconnect.diagnosis). */

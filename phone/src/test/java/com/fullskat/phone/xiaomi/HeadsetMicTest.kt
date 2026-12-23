@@ -64,6 +64,27 @@ class HeadsetMicTest {
         override val legacyScoOn get() = legacyOn
     }
 
+    /** The watch as a headset. [supported], [refusals], [opens]: how voice recognition fares; [on]: its sound link. */
+    private class FakeHeadset(val missing: String? = null, val supported: Boolean = true, var refusals: Int = 0, val opens: Boolean = true) : WatchHeadset {
+        @Volatile var on = false
+        var starts = 0
+        var stops = 0
+        var released = 0
+        var throws: RuntimeException? = null
+        override suspend fun find(address: String?) = missing
+        override val voiceSupported get() = supported
+        override fun startVoice(): Boolean {
+            throws?.let { throw it }
+            starts++
+            if (refusals-- > 0) return false
+            on = opens
+            return true
+        }
+        override fun stopVoice() { stops++; on = false }
+        override val audioOn: Boolean? get() = if (missing != null) null else on
+        override fun release() { released++ }
+    }
+
     private val watch = CallAudio.Dev(7, AudioDeviceInfo.TYPE_BLUETOOTH_SCO, "REDMI Watch 6 1C72", "AA:BB:CC:DD:EE:01")
     private val speaker = CallAudio.Dev(2, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, "", "")
 
@@ -89,11 +110,12 @@ class HeadsetMicTest {
 
     private fun mic(
         audio: CallAudio,
-        capture: (AudioDeviceInfo?) -> Flow<AudioFrame> = { speech(3) },
+        capture: (CaptureRequest) -> Flow<AudioFrame> = { speech(3) },
+        headset: WatchHeadset = FakeHeadset(missing = "no headset is connected for calls"),
         available: Boolean = true,
         permission: Boolean = true,
     ) = HeadsetMic(
-        app, audio, { available }, { l -> VoiceInput(app, l) { Engine() } }, capture, { permission },
+        app, audio, headset, { available }, { l -> VoiceInput(app, l) { Engine() } }, capture, { permission },
         routeWaitMs = 300, settleMs = 0, log = { logs += it },
     ).also { shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO) }
 
@@ -246,6 +268,128 @@ class HeadsetMicTest {
         assertNull(audio.current)
         assertEquals(AudioManager.MODE_NORMAL, audio.mode)
         assertEquals(1, audio.cleared)
+    }
+
+    // --- voice recognition first, call audio as the fallback ---
+
+    private val sources = mutableListOf<Int>()
+    private fun recording(sound: (CaptureRequest) -> Flow<AudioFrame> = { speech(3) }): (CaptureRequest) -> Flow<AudioFrame> =
+        { sources += it.source; sound(it) }
+    private val voiceSource = android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION
+    private val callSource = android.media.MediaRecorder.AudioSource.VOICE_COMMUNICATION
+
+    @Test
+    fun voiceRecognitionNeedsNoCall() {
+        val base = FakeAudio().apply { devs = listOf(watch) }
+        val audio = object : CallAudio by base {
+            override fun setDevice(d: CallAudio.Dev): Boolean = throw AssertionError("a call was made up")
+        }
+        val h = FakeHeadset()
+        assertEquals("слово слово слово", pumped { mic(audio, recording(), headset = h).listen(null, {}, {}) }.getOrThrow())
+        assertEquals(listOf(voiceSource), sources)
+        assertEquals("started, stopped and released once each", listOf(1, 1, 1), listOf(h.starts, h.stops, h.released))
+        assertFalse(h.on)
+        assertEquals(AudioManager.MODE_NORMAL, audio.mode)
+    }
+
+    @Test
+    fun voiceRecognitionRefusedWhileEarlierSoundClosesIsTriedAgain() {
+        val audio = FakeAudio().apply { devs = listOf(watch) }
+        val h = FakeHeadset(refusals = 2)
+        assertEquals("слово слово слово", pumped { mic(audio, recording(), headset = h).listen(null, {}, {}) }.getOrThrow())
+        assertEquals(3, h.starts)
+        assertEquals(listOf(voiceSource), sources)
+    }
+
+    @Test
+    fun callAudioIsUsedWhenVoiceRecognitionDoesNotOpen() {
+        val cases = listOf(
+            FakeHeadset(supported = false) to "does not offer it",
+            FakeHeadset(refusals = 99) to "refused by the phone",
+            FakeHeadset(opens = false) to "did not start",
+            FakeHeadset().apply { throws = SecurityException("MODIFY_PHONE_STATE") } to "MODIFY_PHONE_STATE",
+        )
+        for ((h, reason) in cases) {
+            sources.clear(); logs.clear()
+            val audio = FakeAudio().apply { devs = listOf(watch) }
+            assertEquals(reason, "слово слово слово", pumped { mic(audio, recording(), headset = h).listen(null, {}, {}) }.getOrThrow())
+            assertEquals(reason, listOf(callSource), sources)
+            assertTrue("$logs", logs.any { reason in it && "trying call audio" in it })
+            assertEquals(AudioManager.MODE_NORMAL, audio.mode)
+        }
+    }
+
+    @Test
+    fun soundThatIsSilentOrNotTheWatchsFallsBackAndTheNextQuestionSkipsVoiceRecognition() {
+        val phoneMic = org.robolectric.shadows.AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_BUILTIN_MIC).build()
+        val bad = listOf<(CaptureRequest) -> Flow<AudioFrame>>(
+            { silence() },
+            { r -> flow { r.onRouted(phoneMic); while (true) { emit(frame(true)); delay(2) } } },
+        )
+        for (sound in bad) {
+            sources.clear()
+            val audio = FakeAudio().apply { devs = listOf(watch) }
+            val h = FakeHeadset()
+            val m = mic(audio, recording { if (it.source == voiceSource) sound(it) else speech(3) }, headset = h)
+            assertEquals("слово слово слово", pumped { m.listen(null, {}, {}) }.getOrThrow())
+            assertEquals(listOf(voiceSource, callSource), sources)
+            assertFalse("closed before the call audio", h.on)
+            assertEquals("слово слово слово", pumped { m.listen(null, {}, {}) }.getOrThrow())
+            assertEquals(listOf(voiceSource, callSource, callSource), sources)
+        }
+    }
+
+    @Test
+    fun soundClosedByTheWatchFallsBackThenFailsAtOnce() {
+        val audio = FakeAudio().apply { devs = listOf(watch) }
+        val h = FakeHeadset()
+        // The watch hangs up shortly after each start, whichever way the sound was opened.
+        val hangUp = recording { flow { h.on = true; val t = System.currentTimeMillis(); while (true) { if (System.currentTimeMillis() - t > 400) h.on = false; emit(quiet()); delay(20) } } }
+        val began = System.currentTimeMillis()
+        val f = failure(pumped { mic(audio, hangUp, headset = h).listen(null, {}, {}) })
+        assertEquals("mic_closed", f.code)
+        assertEquals(app.getString(R.string.lite_mic_closed), f.watchText)
+        assertEquals(listOf(voiceSource, callSource), sources)
+        assertTrue("not the 30 s of quiet", System.currentTimeMillis() - began < 12_000)
+        assertEquals(1, audio.cleared)
+    }
+
+    @Test
+    fun soundClosedAfterWordsKeepsThem() {
+        val audio = FakeAudio().apply { devs = listOf(watch) }
+        val h = FakeHeadset()
+        val m = mic(audio, recording { flow { repeat(2) { emit(frame(true)) }; delay(600); h.on = false; while (true) { emit(quiet()); delay(100) } } }, headset = h)
+        assertEquals("слово слово", pumped { m.listen(null, {}, {}) }.getOrThrow().split(" ").take(2).joinToString(" "))
+        assertEquals("no second try", listOf(voiceSource), sources)
+    }
+
+    /** A quiet room: not exact zeros (the fake recogniser hears a "word" in any sound, so its bytes stay zero but one). */
+    private fun quiet() = AudioFrame(ByteArray(AudioCapture.FRAME_BYTES), 0.001f)
+
+    /** The real class against Robolectric's Bluetooth: finds the watch among the headsets, opens its sound, lets go. */
+    @Test
+    fun systemHeadsetFindsTheWatchAndOpensItsSound() {
+        val adapter = app.getSystemService(android.bluetooth.BluetoothManager::class.java).adapter
+        val proxy = org.robolectric.shadow.api.Shadow.newInstanceOf(android.bluetooth.BluetoothHeadset::class.java)
+        shadowOf(app).grantPermissions(android.Manifest.permission.BLUETOOTH_CONNECT)
+        shadowOf(adapter).setProfileProxy(android.bluetooth.BluetoothProfile.HEADSET, proxy)
+        val h = SystemWatchHeadset(app)
+        assertEquals("no headset is connected for calls", pumped { h.find("AA:BB:CC:DD:EE:01") }.getOrThrow())
+        assertNull(h.audioOn)
+        shadowOf(proxy).addConnectedDevice(adapter.getRemoteDevice("11:22:33:44:55:66"))
+        shadowOf(proxy).addConnectedDevice(adapter.getRemoteDevice("AA:BB:CC:DD:EE:01"))
+        shadowOf(proxy).setVoiceRecognitionSupported(true)
+        assertTrue(pumped { h.find("00:00:00:00:00:00") }.getOrThrow()!!.startsWith("none of the connected headsets"))
+        assertNull(pumped { h.find("aa:bb:cc:dd:ee:01") }.getOrThrow())
+        assertTrue(h.voiceSupported)
+        assertEquals(false, h.audioOn)
+        assertTrue(h.startVoice())
+        assertEquals(true, h.audioOn)
+        h.stopVoice()
+        assertEquals(false, h.audioOn)
+        h.release()
+        assertNull(h.audioOn)
+        assertFalse(shadowOf(adapter).hasActiveProfileProxy(android.bluetooth.BluetoothProfile.HEADSET))
     }
 
     @Test

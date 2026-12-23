@@ -181,7 +181,7 @@ class XiaomiBridge(private val container: PhoneContainer) {
                 }
                 if (link.state.first { it == XiaomiLink.State.READY || it == XiaomiLink.State.CLOSED } == XiaomiLink.State.READY) {
                     val ch = QuickAppChannel(link, APP_ID, ::log)
-                    val session = LiteSession(container, ch, mic, store, watch.address, this, ::log)
+                    val session = LiteSession(container, ch::send, mic, store, watch.address, this, log = ::log)
                     channel = ch
                     lite = session
                     launch {

@@ -442,3 +442,55 @@ test('chat: haptics off: no vibration', () => {
   p.receive({ t: 'done', d: 'd1', x: 'a' })
   assert.equal(p.calls.vibrate, 0)
 })
+
+test('chat: opened while the link is down, it loads once the phone is back (link reopened, or the phone just speaks)', () => {
+  for (const back of [{ t: 'open' }, { t: 'state', linked: true }]) {
+    const p = chat() // its `open` was lost: no `messages` came
+    clock.tick(20_000)
+    p.receive(back)
+    assert.deepEqual(p.calls.sent, [{ t: 'open', d: 'd1' }], back.t)
+    p.receive({ t: 'messages', d: 'd1', items: [{ r: 'u', x: 'q' }, { r: 'a', x: 'a' }] })
+    assert.deepEqual(p.vm.messages.map((m) => m.x), ['q', 'a'])
+    p.receive({ t: 'state', linked: true }) // loaded: not asked again
+    assert.equal(p.calls.sent.length, 1)
+  }
+  const fresh = chat('') // a new dialog has nothing to load
+  fresh.receive({ t: 'open' })
+  fresh.receive({ t: 'state', linked: true })
+  assert.equal(fresh.calls.sent.length, 0)
+})
+
+test('chat: the link drops while an answer is due and returns: the answer still arrives, also under the error chip', () => {
+  const p = chat()
+  listening(p)
+  p.receive({ t: 'heard', d: 'd1', x: 'q', final: true })
+  p.receive({ t: 'closed' })
+  assert.equal(p.vm.state, 'failed')
+  p.receive({ t: 'open' })
+  assert.deepEqual(p.calls.sent, [{ t: 'open', d: 'd1' }])
+  p.receive({ t: 'messages', d: 'd1', items: [{ r: 'u', x: 'q' }] })
+  p.receive({ t: 'delta', d: 'd1', x: 'par' })
+  assert.equal(p.vm.state, 'answering')
+  clock.tick(5000) // the chip goes, the answer goes on
+  assert.equal(p.vm.state, 'answering')
+  p.receive({ t: 'done', d: 'd1', x: 'part' })
+  assert.deepEqual(p.vm.messages.map((m) => m.x), ['q', 'part'])
+  assert.equal(p.vm.state, 'idle')
+})
+
+test('chat: a new dialog may get its id only with the words', () => {
+  const p = chat('')
+  listening(p)
+  p.receive({ t: 'heard', d: '', x: 'hel', final: false })
+  assert.equal(p.vm.partial, 'hel')
+  p.vm.finish()
+  p.receive({ t: 'opened', d: 'new1' })
+  p.receive({ t: 'heard', d: 'new1', x: 'hello', final: true })
+  assert.equal(p.vm.state, 'thinking')
+  assert.equal(p.vm.id, 'new1')
+  const q = chat('')
+  listening(q)
+  q.receive({ t: 'error', d: '', code: 'no_mic', x: null })
+  assert.equal(q.vm.error, 'chat.noMic')
+  assert.equal(q.vm.id, '')
+})

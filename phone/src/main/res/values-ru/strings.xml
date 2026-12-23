@@ -122,6 +122,7 @@
     <string name="lite_mic_no_permission">У FullSkat на телефоне нет доступа к микрофону</string>
     <string name="lite_mic_refused">Телефон не дал звук звонка с часов</string>
     <string name="lite_mic_no_route">Звук звонка с часов не включился</string>
+    <string name="lite_mic_closed">Часы закрыли микрофон</string>
     <string name="lite_mic_silent">Микрофон дал только тишину: откройте FullSkat на телефоне</string>
     <string name="lite_mic_record">Микрофон не смог записать</string>
     <string name="lite_mic_error">Ошибка микрофона</string>

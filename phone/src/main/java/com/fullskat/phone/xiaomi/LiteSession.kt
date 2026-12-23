@@ -18,9 +18,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -32,22 +32,26 @@ import org.json.JSONObject
  */
 class LiteSession(
     private val container: PhoneContainer,
-    private val channel: QuickAppChannel,
+    /** Sends one message to FullSkat Lite; false when it is not installed on the watch. */
+    private val toWatch: suspend (JSONObject) -> Boolean,
     private val mic: HeadsetMic,
     private val store: XiaomiStore,
     private val watchAddress: String,
     private val scope: CoroutineScope,
+    private val signedIn: suspend () -> Boolean = { container.core.session.current().signedIn },
     private val log: (String) -> Unit,
 ) {
     private val core = container.core
     private val ctx = container.appContext
     private var listening: Job? = null
     private var turn: Job? = null
+    /** The dialog whose answer [turn] sends to the watch. */
+    private var following: String? = null
 
     private suspend fun send(vararg pairs: Pair<String, Any?>) {
         val o = JSONObject()
         pairs.forEach { (k, v) -> o.put(k, v ?: JSONObject.NULL) }
-        if (!channel.send(o)) log("FullSkat Lite is not installed on the watch")
+        if (!toWatch(o)) log("FullSkat Lite is not installed on the watch")
     }
 
     suspend fun onMessage(m: JSONObject) {
@@ -62,7 +66,13 @@ class LiteSession(
                 if (linked()) sendDialogs()
             }
             "list" -> sendDialogs()
-            "open" -> sendMessages(d)
+            "open" -> {
+                sendMessages(d)
+                // An answer still arriving, asked before the link dropped (the earlier session went with it) or on
+                // the phone: its words go to the watch too.
+                val arriving = container.turns.turns.value[d].let { it != null && it !is Turn.Failed }
+                if (arriving && (turn?.isActive != true || following != d)) follow(d, own = false)
+            }
             "del" -> if (d.isNotEmpty()) core.sync.deleteDialog(d)
             "listen" -> listen(d)
             "stop" -> mic.finish()
@@ -82,11 +92,11 @@ class LiteSession(
         }
     }
 
-    private suspend fun linked(): Boolean = store.linked && core.session.current().signedIn
+    private suspend fun linked(): Boolean = store.linked && signedIn()
 
     suspend fun sendState() {
         val session = core.session.current()
-        val reason = if (!session.signedIn) "signedOut" else null
+        val reason = if (!signedIn()) "signedOut" else null
         send("t" to "state", "linked" to linked(), "name" to (session.serverName ?: "FullSkat"), "reason" to reason)
         if (linked()) sendSettings()
     }
@@ -122,11 +132,18 @@ class LiteSession(
             // The earlier one releases the call audio route first, so its cleanup cannot undo this one's.
             previous?.cancelAndJoin()
             var dialogId = requested
+            var opening: Job? = null
             try {
                 if (!linked()) return@launch sendState()
-                dialogId = requested.ifEmpty { core.sync.newDialog().also { send("t" to "opened", "d" to it) } }
                 var lastLevel = 0L
                 var lastPartial = 0L
+                // Opening the sound can take longer than the watch waits for a sign of life (15 s).
+                opening = scope.launch {
+                    while (true) {
+                        delay(ALIVE_EVERY_MS)
+                        send("t" to "level", "v" to 0)
+                    }
+                }
                 val heard = mic.listen(
                     watchAddress,
                     onPartial = { text ->
@@ -137,6 +154,7 @@ class LiteSession(
                         }
                     },
                     onLevel = { v ->
+                        opening?.cancel()
                         val now = System.currentTimeMillis()
                         if (now - lastLevel > 200) {
                             lastLevel = now
@@ -144,6 +162,11 @@ class LiteSession(
                         }
                     },
                 )
+                // A new dialog is made only for words that were heard: a failed try leaves no blank one in the list.
+                if (dialogId.isEmpty() && heard.isNotBlank()) {
+                    dialogId = core.sync.newDialog()
+                    send("t" to "opened", "d" to dialogId)
+                }
                 send("t" to "heard", "d" to dialogId, "x" to heard, "final" to true)
                 if (heard.isNotBlank()) ask(dialogId, heard)
             } catch (e: CancellationException) {
@@ -158,22 +181,30 @@ class LiteSession(
                         send("t" to "error", "d" to dialogId, "code" to code, "x" to text)
                     }
                 }
+            } finally {
+                opening?.cancel()
             }
         }
     }
 
     private fun ask(dialogId: String, question: String) {
-        turn?.cancel()
         if (!container.turns.send(dialogId, Draft(question))) {
             scope.launch { send("t" to "error", "d" to dialogId, "code" to "busy", "x" to null) }
             return
         }
+        follow(dialogId, own = true)
+    }
+
+    /** Sends the answer in [dialogId] to the watch as it arrives. [own]: asked here, so its failure is only shown here. */
+    private fun follow(dialogId: String, own: Boolean) {
+        turn?.cancel()
+        following = dialogId
         turn = scope.launch {
             var answerId: String? = null
             var lastSent = 0L
             var lastText = ""
             var failure: Turn.Failed? = null
-            container.turns.turn(dialogId).takeWhile { it != null }.collect { t ->
+            container.turns.turn(dialogId).first { t ->
                 when (t) {
                     is Turn.Waiting -> answerId = t.answerId ?: answerId
                     is Turn.Answering -> {
@@ -187,10 +218,11 @@ class LiteSession(
                     }
                     is Turn.Failed -> {
                         failure = t
-                        container.turns.dismiss(dialogId)
+                        if (own) container.turns.dismiss(dialogId)
                     }
                     else -> Unit
                 }
+                t == null || t is Turn.Failed
             }
             val f = failure
             if (f != null) {
@@ -280,5 +312,6 @@ class LiteSession(
         const val ANSWER = 1200
         const val THINKING = 400
         const val DELTA_EVERY_MS = 600L
+        const val ALIVE_EVERY_MS = 5_000L
     }
 }

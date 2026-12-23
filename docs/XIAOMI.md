@@ -204,6 +204,7 @@ watch (`FakeWatchTest`).
   link is open. A refused send in the first seconds is normal (the 20/7 answer is still on its way) and is not
   shown: refused messages are sent again every 2 s and as soon as a message from the phone arrives, and dropped
   after 15 s (a late `listen` would open the microphone for nobody; `cancel` drops a waiting `listen` or `stop`).
+  A chat opened meanwhile asks for its messages again when the link reopens or the phone next speaks.
 
 ## Messages between FullSkat Lite and the phone (`vela/src/common/link.js` ↔ `LiteSession`)
 
@@ -213,8 +214,8 @@ Each message is one small JSON object with a type `t`. Unknown types are ignored
 |---|---|
 | `hello {v}` | A page opened: the phone answers `state` (and `settings`). |
 | `list` | The phone answers `dialogs`. |
-| `open {d}` | The phone answers `messages` for dialog `d`. |
-| `listen {d, via: "headset"}` | Start listening. `d` "" makes a new dialog, and the phone answers `opened {d}`. |
+| `open {d}` | The phone answers `messages` for dialog `d`, then `delta`/`done` if an answer is still arriving in it. |
+| `listen {d, via: "headset"}` | Start listening. `d` "" is a new dialog: the phone makes it once words were heard (a failed try leaves no blank one) and says `opened {d}` just before the final `heard`. |
 | `stop {d}` | Done speaking: what was heard becomes the question. |
 | `cancel {d}` | Stop listening, or stop the answer that is arriving. |
 | `del {d}` | Delete a dialog. |
@@ -227,7 +228,7 @@ Each message is one small JSON object with a type `t`. Unknown types are ignored
 | `dialogs {items: [{id, title, at}]}` | Newest first, at most 20. |
 | `messages {d, items: [{r: "u"\|"a", x, th?, err?}]}` | The last 8, plain text. |
 | `opened {d}` | The new dialog's id. |
-| `level {v}` | Voice level 0..1 while listening (at most 5 per second): the ring. |
+| `level {v}` | Voice level 0..1 while listening (at most 5 per second): the ring. Also 0 every 5 s while the sound is still opening, so the watch does not give up. |
 | `heard {d, x, final}` | Words so far, then the question (`final`; empty = nothing heard). |
 | `delta {d, x, th?}` | The answer so far (whole text, at most every 0.6 s). |
 | `done {d, x, th?}` | The final answer; the watch vibrates if `haptics`. |
@@ -247,26 +248,43 @@ link screen.
 ## The microphone: the headset way
 
 The Redmi Watch 6 answers calls itself. To the phone it is a Bluetooth hands-free (HFP) headset, which is how the dialer
-and the call recorder use its microphone. FullSkat does the same (`HeadsetMic`):
+and the call recorder use its microphone. FullSkat does the same (`HeadsetMic`, `WatchHeadset`):
 
-1. On `listen`, the phone routes call audio to the watch: `AudioManager.mode = MODE_IN_COMMUNICATION`,
-   `setCommunicationDevice(<the watch's SCO device>)` (matched by its address, else a name with "watch", else the only
-   SCO device), and waits until the route is up; if it never reports, the older `startBluetoothSco` is tried once.
-   The mode and the route are restored afterwards, also when listening fails or is cancelled.
-2. The phone records the watch microphone itself (`AudioCapture`, VOICE_COMMUNICATION, 16 kHz, the watch's SCO
-   device preferred), sends the voice level to the watch and recognises the sound with GigaAM-v4 on the phone
+1. On `listen`, the phone opens the watch's sound (SCO), one of two ways:
+   1. **Voice recognition**, as for a voice assistant: `BluetoothHeadset.startVoiceRecognition(<the watch>)`, then it
+      waits until `isAudioConnected`. The watch is shown no call.
+   2. **Call audio**, when the first way is not offered or refused (Android 12-14 may keep it to system apps), does not
+      open, or its sound is of no use before a word was heard (the watch closes it, 3 s of exact zeros, or the
+      recording comes from another microphone): `AudioManager.mode = MODE_IN_COMMUNICATION`,
+      `setCommunicationDevice(<the watch's SCO device>)`, and waits until the route is up; if it never reports, the older
+      `startBluetoothSco` is tried once. If this way then hears words, later questions use it at once (until it fails
+      or the app restarts).
+
+   The watch is matched by its address, else a name with "watch", else the only headset. The mode and the route are
+   restored afterwards, also when listening fails or is cancelled.
+
+   Why not call audio first: Android shows the watch a made-up active call with the phone's own number (when the SIM
+   gives it). In the emulator's firmware such a call, begun by the phone, arms a 3 s "Cannot connect sco" window in which
+   the watch hangs up the sound (`Mobile initiative, disconn sco`); sound that comes later stays, but the call screen
+   covers FullSkat Lite, which then stops listening. Without a number the call is ignored and the sound stays. With voice
+   recognition the sound stays and the app remains on screen. Whether the Redmi Watch 6's own firmware does the same is
+   not confirmed.
+2. The phone records the watch microphone itself (`AudioCapture`, VOICE_RECOGNITION or VOICE_COMMUNICATION, 16 kHz,
+   the watch's SCO input preferred), sends the voice level to the watch and recognises the sound with GigaAM-v4 on the phone
    (`GigaAmSpeech`), as the phone's dictation does. Without the model downloaded (Settings → Speech recognition) the
    watch gets a `voice` error whose text says where to download it.
 3. Partial words go to the watch as `heard`. `stop` (tap on the watch), or 2.5 s of quiet after words, gives the
-   final text. The route is then released. The question goes through the phone's normal chat (`ChatTurns`), so it
-   also appears on the phone and on a Wear watch.
+   final text; so does the watch closing its sound after words were heard. The route is then released. The question
+   goes through the phone's normal chat (`ChatTurns`), so it also appears on the phone and on a Wear watch.
 
 The watch must stay connected for calls in the phone's Bluetooth settings (the default after pairing with Mi
 Fitness).
 
 **When it fails**, the watch always gets an `error` (it never stays on "listening"), and Details on the setup screen
 gets one `mic:` line that says why, ending with what the phone saw (`watch=<address>, SCO=[type 'name' address],
-other=[…], route=…, mode=…, scoOn=…, micPermission=…`):
+other=[…], route=…, mode=…, scoOn=…, soundLink=…, micPermission=…`). `mic: recording from SCO` is the watch's
+microphone, `mic: ok via voice recognition` or `mic: ok via call audio` the way that worked, and `mic: voice
+recognition: <reason>; trying call audio` why the first way was left:
 
 | Details line | The watch shows | Meaning |
 |---|---|---|
@@ -274,6 +292,7 @@ other=[…], route=…, mode=…, scoOn=…, micPermission=…`):
 | `mic: no_mic - several SCO devices, none is the watch` | the same | Other headsets are connected; the line lists them. |
 | `mic: mic_route - setCommunicationDevice(…) returned false` | "The phone refused the watch's call audio" | The system refused the route (a call or another app holds it). |
 | `mic: mic_route - route to … did not come up` | "The watch's call audio did not start" | The watch is listed, but the call audio link never started. |
+| `mic: mic_closed` | "The watch closed its microphone" | The watch hung up the sound before a word was heard, both ways. |
 | `mic: mic_silent` | "The microphone gave only silence: open FullSkat on the phone once" | The recording was all zeros: Android gives silence to a background service without the microphone type (see `service:` lines), or the link carries no sound. |
 | `mic: mic_record` / `mic: mic_error` | "The microphone could not record" / "Microphone error" | An exception, named in the line. |
 | `mic: voice_no_permission` | "FullSkat has no microphone permission on the phone" | Allow the microphone for FullSkat on the phone. |
