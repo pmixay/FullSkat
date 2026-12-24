@@ -139,6 +139,19 @@ jobs:
         # Gradle builds the watch first, once, with the same version and signing key.
         run: ./gradlew :phone:assembleRelease --no-daemon --console=plain
 
+      # Play services read this array by name; when the resource shrinker drops it, watch and phone do not find each other.
+      - name: Wear OS capabilities survived shrinking
+        run: |
+          set -e
+          AAPT="$ANDROID_HOME/build-tools/37.0.0/aapt2"
+          check() {
+            "$AAPT" dump resources "$1" > "$RUNNER_TEMP/resources.txt"
+            grep -q "array/android_wear_capabilities" "$RUNNER_TEMP/resources.txt" && grep -q "$2" "$RUNNER_TEMP/resources.txt" \
+              || { echo "::error::$1 does not declare the capability $2 (res/raw/keep.xml)"; exit 1; }
+          }
+          check "$(ls app/build/outputs/apk/release/*.apk | head -1)" fullskat_watch
+          check "$(ls phone/build/outputs/apk/release/*.apk | head -1)" fullskat_phone
+
       - name: Collect the APK
         id: apk
         run: |

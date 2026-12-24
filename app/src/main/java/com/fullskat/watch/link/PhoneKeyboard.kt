@@ -4,8 +4,6 @@ import android.content.Context
 import android.util.Log
 import com.fullskat.core.link.KeyboardError
 import com.fullskat.core.link.KeyboardLink
-import com.fullskat.core.link.WatchLink
-import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.DataClient
 import com.google.android.gms.wearable.DataEvent
 import com.google.android.gms.wearable.DataItem
@@ -62,9 +60,7 @@ class PhoneKeyboard(private val context: Context) {
         return try {
             withTimeout(ANSWER_MS) {
                 messages.addListener(listener).await()
-                val nodes = Wearable.getCapabilityClient(context)
-                    .getCapability(WatchLink.PHONE_CAPABILITY, CapabilityClient.FILTER_REACHABLE).await().nodes
-                val phone = nodes.firstOrNull { it.isNearby } ?: nodes.firstOrNull() ?: return@withTimeout KeyboardError.NO_PHONE
+                val phone = phoneNode(context) ?: return@withTimeout KeyboardError.NO_PHONE
                 messages.sendMessage(phone.id, KeyboardLink.TYPE, request.bytes()).await()
                 answer.await().error
             }

@@ -3,10 +3,9 @@ package com.fullskat.watch.speech
 import android.content.Context
 import android.util.Log
 import com.fullskat.core.link.SpeechLink
-import com.fullskat.core.link.WatchLink
 import com.fullskat.core.speech.ListenEvent
 import com.fullskat.core.speech.SpeechEngine
-import com.google.android.gms.wearable.CapabilityClient
+import com.fullskat.watch.link.phoneNode
 import com.google.android.gms.wearable.Wearable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -34,9 +33,7 @@ class PhoneSpeech(private val context: Context) : SpeechEngine {
         val channels = Wearable.getChannelClient(context)
         val channel = try {
             withTimeout(CONNECT_MS) {
-                val nodes = Wearable.getCapabilityClient(context)
-                    .getCapability(WatchLink.PHONE_CAPABILITY, CapabilityClient.FILTER_REACHABLE).await().nodes
-                val phone = nodes.firstOrNull { it.isNearby } ?: nodes.firstOrNull() ?: throw NoPhone()
+                val phone = phoneNode(context) ?: throw NoPhone()
                 channels.openChannel(phone.id, SpeechLink.PATH).await()
             }
         } catch (e: CancellationException) {
