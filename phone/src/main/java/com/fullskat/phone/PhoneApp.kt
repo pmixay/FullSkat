@@ -44,6 +44,17 @@ class PhoneContainer(context: Context) {
     /** This phone's own photo settings (Save photos to gallery). */
     val photoPrefs by lazy { com.fullskat.phone.camera.PhotoPrefs(appContext) }
 
+    /** Types code on a computer through the ESP32 board (firmware/esp32-keyboard). */
+    val keyboard by lazy {
+        com.fullskat.phone.keyboard.CodeKeyboard(
+            com.fullskat.phone.keyboard.KeyboardStore(appContext),
+            com.fullskat.phone.keyboard.BleBoardRadio(appContext),
+            core.scope,
+        )
+    }
+
+    val keyboardSharer by lazy { com.fullskat.phone.wear.KeyboardSharer(appContext, keyboard, core.scope) }
+
     private val _signedOut = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     /** The account is gone on this device (signed out here, or unlinked from another device): back to onboarding. */
@@ -85,6 +96,7 @@ class PhoneContainer(context: Context) {
 
     internal fun onForeground() {
         core.events.start()
+        keyboardSharer.start()
         core.scope.launch { core.account.refresh() } // model offer, usage, name: whatever changed meanwhile
     }
 

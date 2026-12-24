@@ -35,6 +35,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -89,19 +90,27 @@ enum class CameraFailure { NO_CAMERA, SHOT }
  * a photo and hands it to [onShot] at once (no confirmation), so the user can keep shooting; the photos of the
  * message show in a strip under the picture, up to [max]. Done, the cross, Back or a tap outside closes it.
  *
+ * With [instant] on (the paper plane on the picture) the shutter takes one photo and hands it to [onShot] marked to
+ * be sent right away. That mode is for a message without photos: one that has some goes on collecting them.
+ *
  * [shots] are the images the message has now (the composer's, so a gallery pick counts too).
  */
 @Composable
 fun CameraPopup(
     shots: List<Uri>,
     max: Int,
-    onShot: (Uri) -> Unit,
+    instant: Boolean,
+    onInstant: (Boolean) -> Unit,
+    onShot: (uri: Uri, send: Boolean) -> Unit,
     onClose: () -> Unit,
     onFailed: (CameraFailure) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LocalViewfinderStandIn.current?.let { standIn ->
-        CameraPopupContent(shots, pending = 0, max, flash = false, onFlash = {}, onShoot = {}, onClose = onClose, modifier = modifier, viewfinder = standIn)
+        CameraPopupContent(
+            shots, pending = 0, max, flash = false, instant = instant, onInstant = onInstant, onFlash = {}, onShoot = {}, onClose = onClose, modifier = modifier,
+            viewfinder = standIn,
+        )
         return
     }
     val context = LocalContext.current
@@ -138,14 +147,16 @@ fun CameraPopup(
         pending = pending,
         max = max,
         flash = flash,
+        instant = instant,
+        onInstant = onInstant,
         onFlash = {
             flash = !flash
             controller.imageCaptureFlashMode = if (flash) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
         },
-        onShoot = {
+        onShoot = { send ->
             pending++
             takePhoto(context, controller,
-                onSaved = { uri -> pending--; currentOnShot(uri) },
+                onSaved = { uri -> pending--; currentOnShot(uri, send) },
                 onError = { pending--; currentOnFailed(CameraFailure.SHOT) },
             )
         },
@@ -197,15 +208,20 @@ fun CameraPopupContent(
     pending: Int,
     max: Int,
     flash: Boolean,
+    instant: Boolean,
+    onInstant: (Boolean) -> Unit,
     onFlash: () -> Unit,
-    onShoot: () -> Unit,
+    onShoot: (send: Boolean) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     viewfinder: @Composable (Modifier) -> Unit,
 ) {
     BackHandler(onBack = onClose)
     val count = shots.size + pending
-    val full = count >= max
+    // Sending at once is for a single photo: a message that already has some collects more as usual.
+    val canSendAtOnce = shots.isEmpty()
+    val sendAtOnce = instant && canSendAtOnce
+    val full = count >= if (sendAtOnce) 1 else max
     // A white blink on each shot (left out when the system turns animations off).
     var blinks by remember { mutableIntStateOf(0) }
     var blinking by remember { mutableStateOf(false) }
@@ -256,7 +272,11 @@ fun CameraPopupContent(
                             Modifier.height(32.dp).clip(RoundedCornerShape(16.dp)).background(Color(0x73000000)).padding(horizontal = 14.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text("$count / $max", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                if (sendAtOnce) stringResource(R.string.camera_instant) else "$count / $max",
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelLarge,
+                            )
                         }
                         val flashState = stringResource(if (flash) R.string.camera_flash_on else R.string.camera_flash_off)
                         RoundIconButton(
@@ -272,12 +292,28 @@ fun CameraPopupContent(
                         }
                     }
 
+                    if (canSendAtOnce) {
+                        val instantState = stringResource(if (instant) R.string.camera_flash_on else R.string.camera_flash_off)
+                        RoundIconButton(
+                            onClick = { if (pending == 0) onInstant(!instant) },
+                            active = instant,
+                            modifier = Modifier.align(Alignment.TopEnd).padding(top = 64.dp, end = 10.dp).semantics { stateDescription = instantState },
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.Send,
+                                contentDescription = stringResource(R.string.camera_instant),
+                                tint = if (instant) Ember.onAccent else Color.White,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+
                     Column(
                         Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (full) {
+                        if (full && !sendAtOnce) {
                             Text(
                                 stringResource(R.string.camera_limit, max),
                                 color = Color.White,
@@ -285,9 +321,9 @@ fun CameraPopupContent(
                                 modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(Color(0x99000000)).padding(horizontal = 12.dp, vertical = 6.dp),
                             )
                         }
-                        Shutter(enabled = !full, onClick = {
+                        Shutter(enabled = !full, sends = sendAtOnce, onClick = {
                             blinks++
-                            onShoot()
+                            onShoot(sendAtOnce)
                         })
                     }
                 }
@@ -296,7 +332,7 @@ fun CameraPopupContent(
                     Box(Modifier.weight(1f)) {
                         if (count == 0) {
                             Text(
-                                stringResource(R.string.camera_hint),
+                                stringResource(if (sendAtOnce) R.string.camera_instant_hint else R.string.camera_hint),
                                 color = Ember.userText,
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.padding(start = 4.dp),
@@ -347,12 +383,12 @@ private fun RoundIconButton(onClick: () -> Unit, modifier: Modifier = Modifier, 
     )
 }
 
-/** The round white shutter; grey once the message has all the photos it can take. */
+/** The round white shutter, amber with a paper plane when it also [sends]; grey once there is no room for a photo. */
 @Composable
-private fun Shutter(enabled: Boolean, onClick: () -> Unit) {
+private fun Shutter(enabled: Boolean, sends: Boolean, onClick: () -> Unit) {
     val ring = if (enabled) Color.White else Color(0xFF5A5A5F)
-    val core = if (enabled) Color.White else Ember.outline
-    val label = stringResource(R.string.camera_shoot)
+    val core = if (!enabled) Ember.outline else if (sends) Ember.accent else Color.White
+    val label = stringResource(if (sends) R.string.camera_shoot_send else R.string.camera_shoot)
     Box(
         Modifier
             .size(76.dp)
@@ -362,6 +398,8 @@ private fun Shutter(enabled: Boolean, onClick: () -> Unit) {
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(60.dp).clip(CircleShape).background(core))
+        Box(Modifier.size(60.dp).clip(CircleShape).background(core), contentAlignment = Alignment.Center) {
+            if (sends) Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, tint = Ember.onAccent, modifier = Modifier.size(26.dp))
+        }
     }
 }

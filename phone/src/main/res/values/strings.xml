@@ -138,6 +138,10 @@
     <string name="camera_shoot">Take a photo</string>
     <string name="camera_done">Done</string>
     <string name="camera_hint">Tap the button to shoot</string>
+    <string name="camera_instant">Send at once</string>
+    <string name="camera_instant_hint">One photo, sent right away with your text</string>
+    <string name="camera_instant_later">Can\'t send just now: the photo is attached to your message</string>
+    <string name="camera_shoot_send">Take a photo and send it</string>
     <string name="camera_limit">%1$d photos is the most for one message</string>
     <string name="err_rename">Couldn\'t rename. Check your connection.</string>
     <string name="err_unlink">Couldn\'t unlink the device. Check your connection.</string>
@@ -568,4 +572,57 @@
     <string name="xm_unlink">Unlink</string>
     <string name="xm_forget">Forget this watch</string>
     <string name="xm_details">Details</string>
+
+    <!-- The ESP32 board that types code on a computer as a USB keyboard. -->
+    <string name="kb_title">Keyboard (ESP32)</string>
+    <string name="kb_row_desc">A board that types code on your computer</string>
+    <string name="kb_intro">An ESP32-S3 board with the FullSkat Keyboard firmware types the code from your chats on a computer, as a USB keyboard. Plug its USB port into the computer, then look for it here. The computer must be on the English (US) layout.</string>
+    <string name="kb_find">Find the board</string>
+    <string name="kb_looking">Looking for the board…</string>
+    <string name="kb_tap_to_pair">Tap to connect</string>
+    <string name="kb_pairing">Connecting… Accept the pairing if the phone asks</string>
+    <string name="kb_ready">Code blocks in chats now have a Type button</string>
+    <string name="kb_test">Type a test</string>
+    <string name="kb_test_text" translatable="false">Hello from FullSkat! 0123456789 (){}[]&lt;&gt; ;:\'\" \\|/ ~`\@#$%^&amp;*-_=+</string>
+    <string name="kb_forget">Forget</string>
+    <string name="kb_forget_q">Forget this board?</string>
+    <string name="kb_rhythm">Rhythm</string>
+    <string name="kb_fast">Fast</string>
+    <string name="kb_normal">Normal</string>
+    <string name="kb_human">Like a person</string>
+    <string name="kb_estimate">1,000 characters take about %1$s</string>
+    <string name="kb_delay">Pause between taps</string>
+    <string name="kb_at_once">Characters at once</string>
+    <string name="kb_at_once_desc">Typed in one go before each pause</string>
+    <string name="kb_variation">Random variation of pauses</string>
+    <string name="kb_even">None</string>
+    <string name="kb_line_pause">Extra pause after a line</string>
+    <string name="kb_hold">Key held down</string>
+    <string name="kb_hold_desc">Longer if the computer misses characters</string>
+    <string name="kb_no_pause">None</string>
+    <string name="kb_ms">%1$d ms</string>
+    <string name="kb_s">%1$s s</string>
+    <string name="kb_computer">On the computer</string>
+    <string name="kb_start">Wait before typing</string>
+    <string name="kb_start_desc">Time to click into the right window</string>
+    <string name="kb_editor">For code editors</string>
+    <string name="kb_editor_desc">Undoes the indents, brackets and suggestions that VS Code and similar editors add. Shell commands are always typed as they are.</string>
+    <string name="kb_enter">Enter at the end</string>
+    <string name="kb_enter_desc">A command runs at once</string>
+    <string name="kb_layout">Russian letters</string>
+    <string name="kb_layout_desc">How the computer switches between English and Russian</string>
+    <string name="kb_layout_none">Type in Latin letters</string>
+    <string name="kb_layout_alt_shift">Alt + Shift</string>
+    <string name="kb_layout_ctrl_shift">Ctrl + Shift</string>
+    <string name="kb_layout_win_space">Win + Space (⌘ + Space)</string>
+    <string name="kb_layout_ctrl_space">Ctrl + Space</string>
+    <string name="kb_layout_caps">Caps Lock</string>
+    <string name="kb_connecting">Connecting to the keyboard…</string>
+    <string name="kb_typing">Typing on the computer: %1$d%%</string>
+    <string name="kb_stop">Stop</string>
+    <string name="kb_done">Typed on the computer</string>
+    <plurals name="kb_done_skipped">
+        <item quantity="one">Typed, except %1$d character no key has</item>
+        <item quantity="other">Typed, except %1$d characters no key has</item>
+    </plurals>
 </resources>

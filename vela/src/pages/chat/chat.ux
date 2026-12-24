@@ -17,6 +17,10 @@
           <text class="think-text" if="{{ $item.th && $item.open }}">{{ $item.th }}</text>
           <text class="bubble-user" if="{{ $item.r === 'u' }}">{{ $item.x }}</text>
           <text class="bubble-bot" if="{{ $item.r === 'a' && ($item.x || !$item.th) }}">{{ $item.x || '…' }}</text>
+          <div class="code" for="{{ (n, code) in $item.codes }}" onclick="typeCode($item.i, n)">
+            <image class="code-icon" src="/common/keyboard.png"></image>
+            <text class="code-text">{{ $t('chat.typeCode') }}{{ code }}</text>
+          </div>
           <text class="not-sent" if="{{ $item.err }}">{{ $t('chat.notSent') }}</text>
         </div>
         <div class="row-bot" if="{{ state === 'thinking' }}">
@@ -43,6 +47,12 @@
       </div>
     </div>
 
+    <div class="bottom" if="{{ note && !error }}">
+      <div class="chip note">
+        <text class="chip-text note-text">{{ note }}</text>
+      </div>
+    </div>
+
     <div class="overlay" if="{{ state === 'listening' || state === 'finishing' }}" onclick="finish">
       <div class="halo" style="border-width: {{ halo }}px; border-color: {{ haloColor }};"></div>
       <div class="rim"></div>
@@ -64,6 +74,7 @@ const KEEP = 8
 // never answers would leave the full-screen listening view, or the spinner, on for ever).
 const SILENCE_LISTEN = 15000 // after `listen`: the phone sets up the call audio first; then `level` comes every 0.2 s
 const SILENCE_FINISH = 25000 // after `stop`: recognising the words
+const SILENCE_TYPE = 45000 // after `type`: the phone may have to find the keyboard board first
 const SILENCE_ANSWER = 120000 // after the question: the answer's first words, then a delta at least every 0.6 s
 
 export default {
@@ -80,6 +91,7 @@ export default {
     error: '',
     errorTitle: '',
     wait: 0,
+    note: '', // code on its way to the computer
   },
 
   onShow() {
@@ -95,6 +107,8 @@ export default {
     if (this.state === 'listening' || this.state === 'finishing') this.$app.$def.voice.cancel(this.id)
     if (this.state === 'listening' || this.state === 'finishing') this.state = 'idle'
     clearTimeout(this.errorTimer)
+    clearTimeout(this.noteTimer)
+    this.note = ''
     clearTimeout(this.watchdog)
     clearTimeout(this.scrollTimer)
   },
@@ -133,7 +147,7 @@ export default {
       case 'messages':
         this.loaded = true
         if (this.state === 'idle' || this.state === 'failed') {
-          this.messages = (m.items || []).slice(-KEEP)
+          this.messages = (m.items || []).slice(-KEEP).map((o) => Object.assign(o, { codes: this.codes(o.k) }))
           this.reading = false
           this.scrollDown()
         }
@@ -181,9 +195,14 @@ export default {
       case 'done':
         if (!this.expectingAnswer()) break
         this.watch(0)
-        this.setAnswer(m.x || '', m.th || '', false)
+        this.setAnswer(m.x || '', m.th || '', false, m.i, m.k)
         this.state = 'idle'
         if (this.$app.$def.cache.haptics) vibrator.vibrate({ mode: 'short' })
+        break
+      case 'typed': // the keyboard has the code, or `x` says why not
+        this.showNote('')
+        if (m.x) this.fail('', m.x, 0)
+        else this.showNote(this.$t('chat.typing'), 2500)
         break
       case 'error':
         this.onError(m)
@@ -250,11 +269,36 @@ export default {
     this.messages = next.length > KEEP ? next.slice(next.length - KEEP) : next
   },
 
-  setAnswer(text, thinking, pending) {
+  // One label per block of code: "Type code", or numbered when there are several.
+  codes(k) {
+    const labels = []
+    for (let n = 1; n <= (k || 0); n++) labels.push(k > 1 ? ' ' + n : '')
+    return labels
+  },
+
+  // The phone has the code and the keyboard board: it is asked to type block [n] of message [id] on the computer.
+  typeCode(id, n) {
+    if (this.note) return
+    if (this.$app.$def.cache.haptics) vibrator.vibrate({ mode: 'short' })
+    this.showNote(this.$t('chat.typeSending'), SILENCE_TYPE, () => this.fail('', this.$t('chat.offline'), 0))
+    this.$app.$def.link.send({ t: 'type', d: this.id, i: id, n: n })
+  },
+
+  showNote(text, ms, after) {
+    clearTimeout(this.noteTimer)
+    this.note = text
+    if (!text) return
+    this.noteTimer = setTimeout(() => {
+      this.note = ''
+      if (after) after()
+    }, ms)
+  },
+
+  setAnswer(text, thinking, pending, id, k) {
     const n = this.messages.length
     const last = n ? this.messages[n - 1] : null
     const open = last && last.r === 'a' ? !!last.open : false
-    const item = { r: 'a', x: text, th: thinking, p: pending, open: open }
+    const item = { r: 'a', x: text, th: thinking, p: pending, open: open, i: id, codes: this.codes(k) }
     if (last && last.r === 'a' && last.p) this.messages.splice(n - 1, 1, item)
     else this.push(item)
     if (!this.reading) this.scrollDown()
@@ -268,7 +312,7 @@ export default {
 
   toggleThinking(index) {
     const m = this.messages[index]
-    this.messages.splice(index, 1, { r: m.r, x: m.x, th: m.th, p: m.p, open: !m.open })
+    this.messages.splice(index, 1, { r: m.r, x: m.x, th: m.th, p: m.p, i: m.i, codes: m.codes, open: !m.open })
   },
 
   scrollDown() {
@@ -383,6 +427,25 @@ export default {
   border-radius: 32px 32px 32px 8px;
   padding: 14px 22px;
 }
+.code {
+  flex-direction: row;
+  align-items: center;
+  flex-shrink: 0;
+  height: 64px;
+  margin-top: 8px;
+  padding: 0 26px;
+  border-radius: 32px;
+  background-color: #3a2a12;
+}
+.code-icon {
+  width: 36px;
+  height: 36px;
+  margin-right: 12px;
+}
+.code-text {
+  font-size: 26px;
+  color: #ffb35c;
+}
 .not-sent {
   font-size: 22px;
   color: #ffb4ab;
@@ -479,6 +542,13 @@ export default {
   text-align: center;
   lines: 3;
   text-overflow: ellipsis;
+}
+/* After .chip: the later rule wins. */
+.note {
+  background-color: #2a2a2a;
+}
+.note-text {
+  color: #ffb35c;
 }
 .overlay {
   width: 100%;

@@ -23,8 +23,19 @@ class PhotoPrefs(context: Context) {
         _saveToGallery.value = on
     }
 
+    private val _instantSend = MutableStateFlow(prefs.getBoolean(KEY_INSTANT, false))
+
+    /** The camera's "send at once" mode: the shutter takes one photo and sends it with the typed text. */
+    val instantSend: StateFlow<Boolean> = _instantSend.asStateFlow()
+
+    fun setInstantSend(on: Boolean) {
+        prefs.edit().putBoolean(KEY_INSTANT, on).apply()
+        _instantSend.value = on
+    }
+
     private companion object {
         const val KEY_SAVE = "save_to_gallery"
+        const val KEY_INSTANT = "instant_send"
     }
 }
 

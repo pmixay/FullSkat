@@ -1,7 +1,9 @@
 package com.fullskat.core.ui.rich
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +24,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,11 +34,15 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -56,6 +63,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.fullskat.core.R
 import com.fullskat.core.richtext.RichEnv
 import com.fullskat.core.richtext.code.Highlighter
 import com.fullskat.core.richtext.code.Tok
@@ -311,6 +319,9 @@ private fun FigureOrCode(b: CodeBlock, base: TextStyle, animate: Boolean) {
 
 // ------------------------------------------------------------------ code
 
+/** What the "Type" button on code blocks does; null (no keyboard board set up) leaves the button out. */
+val LocalCodeTyper = compositionLocalOf<((code: String, language: String) -> Unit)?> { null }
+
 @Composable
 private fun CodeBlockView(b: CodeBlock, base: TextStyle) {
     val annotated = remember(b.code, b.language) { highlight(b.code, b.language) }
@@ -322,7 +333,13 @@ private fun CodeBlockView(b: CodeBlock, base: TextStyle) {
             .padding(horizontal = 8.dp, vertical = 6.dp),
     ) {
         val lang = b.language.trim()
-        if (lang.isNotEmpty()) BasicText(lang, style = TextStyle(color = Ember.label, fontSize = 10.sp))
+        val typer = LocalCodeTyper.current.takeIf { b.closed && b.code.isNotBlank() }
+        if (lang.isNotEmpty() || typer != null) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                BasicText(lang, Modifier.weight(1f), style = TextStyle(color = Ember.label, fontSize = 10.sp))
+                if (typer != null) TypeButton { typer(b.code, lang) }
+            }
+        }
         BasicText(
             annotated,
             style = TextStyle(
@@ -332,6 +349,24 @@ private fun CodeBlockView(b: CodeBlock, base: TextStyle) {
                 lineHeight = base.fontSize * 0.9f,
             ),
         )
+    }
+}
+
+@Composable
+private fun TypeButton(onClick: () -> Unit) {
+    val description = stringResource(R.string.code_type_desc)
+    Row(
+        Modifier
+            .padding(bottom = 4.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Ember.accent.copy(alpha = 0.16f))
+            .clickable(onClickLabel = description, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Image(painterResource(R.drawable.ic_keyboard), contentDescription = null, colorFilter = ColorFilter.tint(Ember.accent), modifier = Modifier.size(16.dp))
+        BasicText(stringResource(R.string.code_type), style = TextStyle(color = Ember.accent, fontSize = 12.sp, fontWeight = FontWeight.Medium))
     }
 }
 

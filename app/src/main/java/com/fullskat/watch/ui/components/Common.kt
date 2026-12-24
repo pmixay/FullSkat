@@ -52,7 +52,7 @@ fun errorText(kind: ErrorKind): String = when (kind) {
 }
 
 @Composable
-fun ErrorChip(text: String, modifier: Modifier = Modifier) {
+fun ErrorChip(text: String, modifier: Modifier = Modifier, maxLines: Int = 2) {
     Box(
         modifier
             .padding(horizontal = 28.dp)
@@ -61,7 +61,7 @@ fun ErrorChip(text: String, modifier: Modifier = Modifier) {
             .padding(horizontal = 12.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = MaterialTheme.colorScheme.onErrorContainer, fontSize = 12.sp, textAlign = TextAlign.Center, maxLines = 2)
+        Text(text, color = MaterialTheme.colorScheme.onErrorContainer, fontSize = 12.sp, textAlign = TextAlign.Center, maxLines = maxLines)
     }
 }
 

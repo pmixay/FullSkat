@@ -9,6 +9,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -22,6 +23,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.fullskat.core.net.AttachmentRef
+import com.fullskat.core.ui.rich.LocalCodeTyper
 import com.fullskat.core.ui.rich.LocalFigureOpener
 import com.fullskat.core.ui.theme.Ember
 import com.fullskat.phone.PhoneContainer
@@ -36,6 +38,8 @@ import com.fullskat.phone.ui.chat.ImageViewer
 import com.fullskat.phone.ui.dialogs.DialogsScreen
 import com.fullskat.phone.ui.dialogs.DialogsViewModel
 import com.fullskat.phone.ui.figure.FigureViewer
+import com.fullskat.phone.ui.keyboard.KeyboardScreen
+import com.fullskat.phone.ui.keyboard.KeyboardViewModel
 import com.fullskat.phone.ui.onboarding.OnboardingScreen
 import com.fullskat.phone.ui.onboarding.OnboardingViewModel
 import com.fullskat.phone.ui.settings.DevicesScreen
@@ -60,6 +64,7 @@ private object Routes {
     const val INSTALL_WATCH = "settings/install-watch"
     const val CODEX = "settings/codex?first={first}"
     const val GATEWAY = "settings/gateway"
+    const val KEYBOARD = "settings/keyboard"
     const val FIGURE = "figure"
     const val IMAGE = "image/{id}?w={w}&h={h}"
 
@@ -98,7 +103,10 @@ fun PhoneRoot(app: PhoneContainer) {
             figureJson = json
             nav.navigate(Routes.FIGURE)
         }
-        CompositionLocalProvider(LocalFigureOpener provides openFigure) {
+        // Code blocks get their "Type" button once a keyboard board is set up.
+        val board by app.keyboard.board.collectAsStateWithLifecycle()
+        val typer: ((String, String) -> Unit)? = remember(board != null) { if (board != null) app.keyboard::start else null }
+        CompositionLocalProvider(LocalFigureOpener provides openFigure, LocalCodeTyper provides typer) {
             NavHost(nav, startDestination = start, modifier = Modifier.fillMaxSize().background(Ember.background)) {
                 composable(Routes.ONBOARDING) {
                     val context = LocalContext.current
@@ -133,6 +141,7 @@ fun PhoneRoot(app: PhoneContainer) {
                         onInstallWatch = { nav.navigate(Routes.INSTALL_WATCH) },
                         onCodexAccounts = { nav.navigate(Routes.codex()) },
                         onGateway = { nav.navigate(Routes.GATEWAY) },
+                        onKeyboard = { nav.navigate(Routes.KEYBOARD) },
                     )
                 }
                 composable(Routes.CODEX, arguments = listOf(navArgument("first") { type = NavType.BoolType; defaultValue = false })) { entry ->
@@ -143,6 +152,7 @@ fun PhoneRoot(app: PhoneContainer) {
                     )
                 }
                 composable(Routes.GATEWAY) { GatewayScreen(viewModel { GatewayViewModel(app) }, onBack = { nav.popBackStack() }) }
+                composable(Routes.KEYBOARD) { KeyboardScreen(viewModel { KeyboardViewModel(app) }, onBack = { nav.popBackStack() }) }
                 composable(Routes.INSTALL_WATCH) {
                     InstallWatchScreen(
                         viewModel { InstallWatchViewModel(app) },

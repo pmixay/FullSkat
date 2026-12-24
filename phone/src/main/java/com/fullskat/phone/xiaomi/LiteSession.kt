@@ -1,13 +1,16 @@
 package com.fullskat.phone.xiaomi
 
+import com.fullskat.core.link.KeyboardError
 import com.fullskat.core.net.Roles
 import com.fullskat.core.net.MessageStatus
 import com.fullskat.core.net.Prefs
+import com.fullskat.core.richtext.markdown.Markdown
 import com.fullskat.phone.PhoneContainer
 import com.fullskat.phone.R
 import com.fullskat.phone.chat.ChatError
 import com.fullskat.phone.chat.Draft
 import com.fullskat.phone.chat.Turn
+import com.fullskat.phone.keyboard.CodeKeyboard
 import com.fullskat.phone.ui.ALL_EFFORTS
 import com.fullskat.phone.ui.modelDisplayName
 import com.fullskat.phone.ui.plainText
@@ -38,6 +41,7 @@ class LiteSession(
     private val store: XiaomiStore,
     private val watchAddress: String,
     private val scope: CoroutineScope,
+    private val keyboard: CodeKeyboard = container.keyboard,
     private val signedIn: suspend () -> Boolean = { container.core.session.current().signedIn },
     private val log: (String) -> Unit,
 ) {
@@ -81,6 +85,7 @@ class LiteSession(
                 mic.cancel()
                 if (d.isNotEmpty()) container.turns.stop(d)
             }
+            "type" -> type(d, m.optString("i"), m.optInt("n"))
             "settings" -> sendSettings()
             "set" -> set(m.optString("k"), m.opt("v"))
             "unlink" -> {
@@ -119,11 +124,24 @@ class LiteSession(
         core.db.dao().messages(dialogId).takeLast(MESSAGES).forEach { msg ->
             val user = msg.role == Roles.USER
             val o = JSONObject().put("r", if (user) "u" else "a").put("x", text(msg.content))
+            if (!user) codes(msg.content).let { if (it > 0) o.put("i", msg.id).put("k", it) }
             if (!user && msg.thinking.isNotBlank()) o.put("th", text(msg.thinking, THINKING))
             if (user && msg.status == MessageStatus.ERROR) o.put("err", true)
             items.put(o)
         }
         send("t" to "messages", "d" to dialogId, "items" to items)
+    }
+
+    /** How many blocks of code in [content] the watch may have typed: none without a keyboard board. */
+    private fun codes(content: String): Int = if (keyboard.board.value == null) 0 else Markdown.codeBlocks(content).size
+
+    /** Types code block [n] (from 0) of message [id] on the computer: the watch has only its label, the phone the code. */
+    private suspend fun type(dialogId: String, id: String, n: Int) {
+        if (!linked()) return sendState()
+        val block = core.db.dao().message(id)?.let { Markdown.codeBlocks(it.content).getOrNull(n) }
+        val error = if (block == null) KeyboardError.NOTHING else keyboard.type(block.code, block.language)
+        if (error != null) log("keyboard: ${error.code}")
+        send("t" to "typed", "d" to dialogId, "x" to error?.let { ctx.getString(it.text) })
     }
 
     private fun listen(requested: String) {
@@ -230,7 +248,9 @@ class LiteSession(
                 return@launch
             }
             val final = answerId?.let { core.db.dao().message(it) }
-            send("t" to "done", "d" to dialogId, "x" to text(final?.content ?: lastText), "th" to final?.thinking?.let { text(it, THINKING) }?.ifEmpty { null })
+            val k = final?.let { codes(it.content) } ?: 0
+            val code = if (k > 0) arrayOf("i" to answerId, "k" to k) else emptyArray()
+            send("t" to "done", "d" to dialogId, "x" to text(final?.content ?: lastText), "th" to final?.thinking?.let { text(it, THINKING) }?.ifEmpty { null }, *code)
         }
     }
 

@@ -102,4 +102,6 @@
     <string name="settings_unlink">Отвязать часы</string>
     <string name="settings_unlink_q">Отвязать эти часы? Диалоги останутся на телефоне и сервере.</string>
     <string name="not_sent">Не отправлено</string>
+    <string name="code_sending">Отправляю…</string>
+    <string name="code_typing">Печатаю на компьютере</string>
 </resources>

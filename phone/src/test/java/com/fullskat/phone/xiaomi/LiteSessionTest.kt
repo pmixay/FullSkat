@@ -5,11 +5,19 @@ import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.fullskat.core.audio.AudioCapture
 import com.fullskat.core.audio.AudioFrame
+import com.fullskat.core.db.MessageEntity
+import com.fullskat.core.net.Roles
 import com.fullskat.core.speech.ListenEvent
 import com.fullskat.core.speech.SpeechEngine
 import com.fullskat.phone.PhoneApp
 import com.fullskat.phone.ScreenshotApp
 import com.fullskat.phone.chat.Turn
+import com.fullskat.phone.keyboard.BoardLink
+import com.fullskat.phone.keyboard.BoardRadio
+import com.fullskat.phone.keyboard.BoardStatus
+import com.fullskat.phone.keyboard.CodeKeyboard
+import com.fullskat.phone.keyboard.FakeComputer
+import com.fullskat.phone.keyboard.KeyboardStore
 import com.fullskat.phone.ui.chat.VoiceInput
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,7 +25,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
@@ -73,10 +83,31 @@ class LiteSessionTest {
         override val legacyScoOn = false
     }
 
+    /** A board that types everything at once: [keys] is what it got. */
+    private class Board : BoardRadio, BoardLink {
+        val keys = java.io.ByteArrayOutputStream()
+        var plugged = true
+        private var job = 0
+        override val status = MutableStateFlow<BoardStatus?>(now())
+        override val chunk = 244
+        private fun now() = BoardStatus(1, plugged, false, false, job, BoardStatus.Stop.NONE, keys.size() / 2L, keys.size() / 2L, 40_960, 1)
+        override suspend fun refresh() = now().also { status.value = it }
+        override suspend fun control(data: ByteArray) { if (data[0].toInt() == 1) { keys.reset(); job++ } }
+        override suspend fun keys(data: ByteArray) { keys.write(data); status.value = now() }
+        override fun close() = Unit
+        override fun scan() = emptyFlow<KeyboardStore.Board>()
+        override suspend fun connect(address: String, pair: Boolean): BoardLink = this
+        override fun unpair(address: String) = Unit
+    }
+
+    private val board = Board()
+    private val keyboardStore = KeyboardStore(app)
+    private val keyboard = CodeKeyboard(keyboardStore, board, scope)
+
     private fun session(words: String): LiteSession {
         val frames = flow { while (true) { emit(AudioFrame(ByteArray(AudioCapture.FRAME_BYTES) { 1 }, 0.001f)); delay(1) } }
         val mic = HeadsetMic(app, NoCalls, Headset, { true }, { l -> VoiceInput(app, l) { Engine(words) } }, { frames }, { true }, settleMs = 0)
-        return LiteSession(container, { sent += it; true }, mic, container.xiaomi.store, "AA:BB:CC:DD:EE:01", scope, signedIn = { true }) {}
+        return LiteSession(container, { sent += it; true }, mic, container.xiaomi.store, "AA:BB:CC:DD:EE:01", scope, keyboard = keyboard, signedIn = { true }) {}
     }
 
     private fun await(what: String, ok: () -> Boolean) {
@@ -143,5 +174,35 @@ class LiteSessionTest {
         assertEquals(listOf("messages"), types())
         assertTrue(container.turns.turns.value[d] is Turn.Failed)
         container.turns.dismiss(d)
+    }
+
+    @Test
+    fun codeIsTypedOnTheComputer() {
+        val d = runBlocking { container.core.sync.newDialog() }
+        val dao = container.core.db.dao()
+        runBlocking {
+            dao.upsertMessage(MessageEntity(id = "a1", dialogId = d, role = Roles.ASSISTANT, createdAt = 1, content = "Run:\n```bash\nls -la\n```\n```figure\n{}\n```\n```c\nint a;\n```"))
+        }
+        val s = session("")
+        val open = JSONObject().put("t", "open").put("d", d)
+        runBlocking { s.onMessage(open) }
+        fun item() = sent.last { it.getString("t") == "messages" }.getJSONArray("items").getJSONObject(0)
+        assertEquals("no buttons without a board", false, item().has("k"))
+
+        keyboardStore.setBoard(KeyboardStore.Board("AA:BB:CC:DD:EE:02", "FullSkat Keyboard"))
+        runBlocking { s.onMessage(open) }
+        assertEquals("a1" to 2, item().getString("i") to item().getInt("k"))
+
+        fun type(n: Int): JSONObject {
+            runBlocking { s.onMessage(JSONObject().put("t", "type").put("d", d).put("i", "a1").put("n", n)) }
+            return sent.last().also { assertEquals("typed", it.getString("t")) }
+        }
+        assertTrue(type(1).isNull("x"))
+        assertEquals("int a;", FakeComputer().play(board.keys.toByteArray()).toString())
+        board.plugged = false
+        assertEquals(app.getString(com.fullskat.core.R.string.kb_err_computer), type(0).getString("x"))
+        assertEquals("a block that is not there", app.getString(com.fullskat.core.R.string.kb_err_nothing), type(5).getString("x"))
+        keyboardStore.setBoard(null)
+        assertEquals(app.getString(com.fullskat.core.R.string.kb_err_not_set_up), type(0).getString("x"))
     }
 }

@@ -219,6 +219,7 @@ Each message is one small JSON object with a type `t`. Unknown types are ignored
 | `stop {d}` | Done speaking: what was heard becomes the question. |
 | `cancel {d}` | Stop listening, or stop the answer that is arriving. |
 | `del {d}` | Delete a dialog. |
+| `type {d, i, n}` | Type block of code `n` (from 0) of message `i` on the computer, with the phone's ESP32 keyboard; the phone answers `typed`. |
 | `settings` / `set {k, v}` | Read or change `model`, `effort` (account settings, shared with the phone and the Wear watch) or `haptics` (this watch). |
 | `unlink` | The watch stops using the account. |
 
@@ -226,12 +227,13 @@ Each message is one small JSON object with a type `t`. Unknown types are ignored
 |---|---|
 | `state {linked, name, reason}` | Linked or not (`reason`: `signedOut`). |
 | `dialogs {items: [{id, title, at}]}` | Newest first, at most 20. |
-| `messages {d, items: [{r: "u"\|"a", x, th?, err?}]}` | The last 8, plain text. |
+| `messages {d, items: [{r: "u"\|"a", x, th?, err?, i?, k?}]}` | The last 8, plain text. With an ESP32 keyboard set up on the phone, answers with code carry their id `i` and the number of blocks `k`: one button each. |
 | `opened {d}` | The new dialog's id. |
 | `level {v}` | Voice level 0..1 while listening (at most 5 per second): the ring. Also 0 every 5 s while the sound is still opening, so the watch does not give up. |
 | `heard {d, x, final}` | Words so far, then the question (`final`; empty = nothing heard). |
 | `delta {d, x, th?}` | The answer so far (whole text, at most every 0.6 s). |
-| `done {d, x, th?}` | The final answer; the watch vibrates if `haptics`. |
+| `done {d, x, th?, i?, k?}` | The final answer (`i`, `k` as in `messages`); the watch vibrates if `haptics`. |
+| `typed {d, x}` | The keyboard has the code and types it, or `x` says why not, in words. |
 | `error {d, code, wait?}` | `no_mic`, `offline`, `signed_out`, `busy`, `limit_rate`, `limit_daily`, `limit_quota`, `limit_busy` (with `wait` seconds), `server`, `voice`. |
 | `settings {model, models: [{id, name, group}], effort, efforts: [{id, name}], haptics}` | For the settings and picker pages. |
 
@@ -239,7 +241,7 @@ Web search and drawings are not settings: they are always on, as in the other ap
 
 The watch cannot tell a lost message from a slow phone, so the chat page gives up on its own when the phone stays
 silent: 15 s after `listen` without `level` or `heard` (each restarts the wait), 25 s after `stop`, and 120 s
-without a `delta` while an answer is due. It then sends `cancel`, shows the offline error and returns to the mic.
+without a `delta` while an answer is due (45 s after `type`, which touches nothing else). It then sends `cancel`, shows the offline error and returns to the mic.
 A second tap while the words are being recognised also cancels. Messages that arrive after the turn ended
 (`level`, `heard`, `delta`, `done` for a listen or answer that was cancelled) are ignored, and `state` with
 `linked: false` (the phone's answer to `listen` from an unlinked watch) or a `signed_out` error returns to the

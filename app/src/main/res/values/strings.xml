@@ -103,4 +103,7 @@
     <string name="settings_unlink">Unlink this watch</string>
     <string name="settings_unlink_q">Unlink this watch? Dialogs stay on your phone and the server.</string>
     <string name="not_sent">Not sent</string>
+    <!-- Code sent from the watch to the ESP32 keyboard. -->
+    <string name="code_sending">Sending…</string>
+    <string name="code_typing">Typing on the computer</string>
 </resources>

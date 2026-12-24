@@ -19,6 +19,8 @@ import org.json.JSONObject
  * * phone → watch [ERROR] `{"error": code}`: it could not ([Errors]).
  * * watch → phone [LINKED] `{"device_name"}`: the watch took the session.
  *
+ * Code typed on a computer from the watch uses paths of its own: [KeyboardLink].
+ *
  * Both apps carry the same application id and signing key, which the data layer requires, and advertise the
  * capabilities [PHONE_CAPABILITY] / [WATCH_CAPABILITY].
  */

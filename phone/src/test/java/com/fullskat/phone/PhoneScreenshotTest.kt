@@ -644,10 +644,15 @@ val area = PI * r * r // 28.27
 
     @Test fun camera_popup_full() = cameraShot("26b_camera_full", 5)
 
-    private fun cameraShot(name: String, photos: Int) {
+    /** "Send at once" is on: the shutter sends its one photo with the typed text. */
+    @Test fun camera_popup_instant() = cameraShot("26c_camera_instant", 0, instant = true)
+
+    private fun cameraShot(name: String, photos: Int, instant: Boolean = false) {
         seedSession()
+        app.photoPrefs.setInstantSend(instant)
         val id = seedChat()
         val vm = ChatViewModel(app, id)
+        if (instant) vm.setText("Что здесь написано?")
         val colors = listOf(0xFF6B8E23, 0xFF2B4C7E, 0xFF8E2341, 0xFF23768E, 0xFF8E7A23)
         val uris = (0 until photos).map { i -> Uri.fromFile(cacheImage("cam_$i.jpg", 300, 400, colors[i].toInt(), 0xFF101010.toInt())) }
         // A full message cannot open the camera (the attach button is off): the last photo comes while it is open.
@@ -666,6 +671,58 @@ val area = PI * r * r // 28.27
         vm.addImages(uris)
         settle()
         captureScreen(name)
+    }
+
+    // ---------------------------------------------------------------- the ESP32 keyboard
+
+    private val esp = com.fullskat.phone.keyboard.KeyboardStore.Board("AA:BB:CC:DD:EE:02", "FullSkat Keyboard")
+
+    private fun keyboard(
+        name: String,
+        board: com.fullskat.phone.keyboard.KeyboardStore.Board?,
+        search: com.fullskat.phone.ui.keyboard.BoardSearch = com.fullskat.phone.ui.keyboard.BoardSearch.Off,
+        toEnd: Boolean = false,
+    ) {
+        shot(name) {
+            com.fullskat.phone.ui.keyboard.KeyboardContent(
+                board, search, com.fullskat.phone.keyboard.CodeKeyboard.State.Idle, com.fullskat.phone.keyboard.TypingPattern(), {}, {}, {}, {}, {}, {},
+            )
+        }
+        if (toEnd) {
+            compose.onNode(androidx.compose.ui.test.hasScrollAction()).performScrollToIndex(if (board == null) 13 else 14)
+            settle()
+            capture(name)
+        }
+    }
+
+    @Test fun keyboard_setup() = keyboard("70_keyboard_setup", null)
+
+    @Test fun keyboard_found() = keyboard("70b_keyboard_found", null, com.fullskat.phone.ui.keyboard.BoardSearch.Looking(listOf(esp)))
+
+    @Test fun keyboard_settings() = keyboard("71_keyboard", esp)
+
+    @Config(qualifiers = "+ru")
+    @Test fun keyboard_settings_ru() = keyboard("71b_keyboard_ru", esp)
+
+    @Config(qualifiers = "+ru")
+    @Test fun keyboard_settings_end_ru() = keyboard("71c_keyboard_end_ru", esp, toEnd = true)
+
+    /** Code in an answer with its Type button, and the bar while the board types and when it fails. */
+    @Config(qualifiers = "+ru")
+    @Test fun keyboard_code_ru() = shot("72_keyboard_code_ru") {
+        val code = "Готово:\n\n```python\ndef area(r):\n    # площадь круга\n    return 3.14 * r ** 2\n```\n\nЗапуск:\n\n```\npython area.py\n```"
+        androidx.compose.foundation.layout.Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+            CompositionLocalProvider(com.fullskat.core.ui.rich.LocalCodeTyper provides { _, _ -> }) {
+                com.fullskat.core.ui.rich.RichText(code, com.fullskat.core.ui.theme.Ember.onAssistantBubble)
+            }
+            for (st in listOf(
+                com.fullskat.phone.keyboard.CodeKeyboard.State.Connecting,
+                com.fullskat.phone.keyboard.CodeKeyboard.State.Typing(37, 100),
+                com.fullskat.phone.keyboard.CodeKeyboard.State.Done(0),
+                com.fullskat.phone.keyboard.CodeKeyboard.State.Done(3),
+                com.fullskat.phone.keyboard.CodeKeyboard.State.Failed(com.fullskat.core.link.KeyboardError.NO_COMPUTER),
+            )) com.fullskat.phone.ui.keyboard.TypingBarContent(st, {}, {})
+        }
     }
 
     /** A stand-in for the camera's picture: a sheet of paper on a desk. */

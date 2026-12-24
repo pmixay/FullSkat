@@ -1,4 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="figure_drawing">Drawing…</string>
+    <!-- The button on a code block: the ESP32 keyboard types the code on the computer. -->
+    <string name="code_type">Type</string>
+    <string name="code_type_desc">Type this code on the computer</string>
+    <!-- Why code was not typed (KeyboardError). -->
+    <string name="kb_err_not_set_up">No keyboard board is set up: Settings → Keyboard (ESP32) on the phone</string>
+    <string name="kb_err_permission">Allow FullSkat to use nearby devices on the phone</string>
+    <string name="kb_err_bluetooth">Turn on Bluetooth on the phone</string>
+    <string name="kb_err_not_found">The board does not answer. Is it plugged in and near the phone?</string>
+    <string name="kb_err_pairing">The board did not accept this phone. Press BOOT on the board and connect it again in Settings within a minute.</string>
+    <string name="kb_err_computer">The board sees no computer. Plug its USB port (not UART) into the computer and wake it.</string>
+    <string name="kb_err_lost">The connection to the board was lost, typing stopped</string>
+    <string name="kb_err_stopped">Stopped</string>
+    <string name="kb_err_busy">Another block is being typed</string>
+    <string name="kb_err_nothing">There is nothing to type</string>
+    <string name="kb_err_firmware">Update the board\'s firmware</string>
+    <string name="kb_err_no_phone">The phone does not answer</string>
 </resources>

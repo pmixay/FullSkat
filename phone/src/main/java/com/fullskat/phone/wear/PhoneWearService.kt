@@ -1,5 +1,6 @@
 package com.fullskat.phone.wear
 
+import com.fullskat.core.link.KeyboardLink
 import com.fullskat.core.link.WatchLink
 import com.fullskat.phone.PhoneApp
 import com.google.android.gms.wearable.MessageEvent
@@ -11,7 +12,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Receives the watch's link messages, also when the app is closed: a request is answered with a session for the
- * watch (the phone must be signed in), "linked" is passed to the link screen if it is open.
+ * watch (the phone must be signed in), "linked" is passed to the link screen if it is open, and code the watch wants
+ * typed on a computer goes to the ESP32 keyboard.
  */
 class PhoneWearService : WearableListenerService() {
     override fun onMessageReceived(event: MessageEvent) {
@@ -29,6 +31,11 @@ class PhoneWearService : WearableListenerService() {
                         linker.grant(event.sourceNodeId, name, request)
                     }
                 }
+            }
+            KeyboardLink.TYPE -> {
+                val request = KeyboardLink.request(event.data) ?: return
+                // Until the board has all of the code; it types on its own after that.
+                runBlocking { withTimeoutOrNull(60_000) { PhoneApp.container(this@PhoneWearService).keyboardSharer.type(event.sourceNodeId, request) } }
             }
             WatchLink.LINKED -> linker.linked(WatchLink.linked(event.data))
         }

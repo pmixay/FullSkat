@@ -27,7 +27,10 @@
     "noMic": "No microphone. Connect the watch to the phone for calls (Bluetooth).",
     "notHeard": "Didn't catch that",
     "error": "Something went wrong",
-    "notSent": "Not sent"
+    "notSent": "Not sent",
+    "typeCode": "Type code",
+    "typeSending": "Sending…",
+    "typing": "Typing on the computer"
   },
   "limit": {
     "rate": "Slow down",

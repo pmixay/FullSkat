@@ -78,6 +78,7 @@ import com.fullskat.phone.ui.ConfirmDialog
 import com.fullskat.phone.ui.ErrorCard
 import com.fullskat.phone.ui.ModelMenu
 import com.fullskat.phone.ui.RenameDialog
+import com.fullskat.phone.ui.keyboard.TypingBar
 import com.fullskat.phone.ui.modelDisplayName
 import kotlinx.coroutines.launch
 
@@ -154,6 +155,7 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onImage: (AttachmentRef) -
     val pickOne = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { vm.addImages(listOf(it)) } }
     // The in-app camera: a popup above the composer (back camera only), each shot attached at once.
     var cameraOpen by rememberSaveable { mutableStateOf(false) }
+    val instantSend by vm.instantSend.collectAsStateWithLifecycle()
     val keyboard = LocalSoftwareKeyboardController.current
     val openCamera = {
         keyboard?.hide()
@@ -271,6 +273,7 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onImage: (AttachmentRef) -
                         }
                     },
                     banner = {
+                        TypingBar(vm.keyboard, Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp))
                         (turn as? Turn.Failed)?.let { f ->
                             ErrorCard(f.error, f.retryAfterSec, onDismiss = vm::dismissError, modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp))
                         }
@@ -313,7 +316,19 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onImage: (AttachmentRef) -
                 CameraPopup(
                     shots = vm.images,
                     max = ChatViewModel.MAX_IMAGES,
-                    onShot = vm::addCameraShot,
+                    instant = instantSend,
+                    onInstant = vm::setInstantSend,
+                    onShot = { uri, send ->
+                        if (!send) {
+                            vm.addCameraShot(uri)
+                        } else {
+                            // While a question is dictated or an answer arrives nothing can be sent: the photo waits in the message.
+                            val sent = if (mic == MicState.IDLE) vm.sendCameraShot(uri) else { vm.addCameraShot(uri); false }
+                            cameraOpen = false
+                            if (sent) follow = true
+                            else scope.launch { snackbar.showSnackbar(resources.getString(R.string.camera_instant_later)) }
+                        }
+                    },
                     onClose = { cameraOpen = false },
                     onFailed = { failure ->
                         if (failure == CameraFailure.NO_CAMERA) cameraOpen = false
