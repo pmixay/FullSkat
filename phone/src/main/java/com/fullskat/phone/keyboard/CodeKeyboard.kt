@@ -137,10 +137,18 @@ class CodeKeyboard(
 
     /** Sends [text] to the board to type. Returns once the board has all of it (null) or it failed. */
     suspend fun type(text: String, language: String = ""): KeyboardError? {
-        val b = store.board.value ?: return KeyboardError.NOT_SET_UP
         if (text.isBlank()) return KeyboardError.NOTHING
+        return enqueue { status -> KeyStrokes(store.pattern.value).build(text, language, status.capsLock) }
+    }
+
+    /** Opens Run on the computer and types [command] (the PC screenshot helper). Null once the board has it. */
+    suspend fun launchHelper(command: String): KeyboardError? =
+        enqueue { status -> KeyStrokes(store.pattern.value).launch(command, status.capsLock) }
+
+    private suspend fun enqueue(make: (BoardStatus) -> Strokes): KeyboardError? {
+        val b = store.board.value ?: return KeyboardError.NOT_SET_UP
         val sent = CompletableDeferred<KeyboardError?>()
-        val mine = scope.launch(start = CoroutineStart.LAZY) { run(b, text, language, sent) }
+        val mine = scope.launch(start = CoroutineStart.LAZY) { run(b, make, sent) }
         while (true) {
             val before = synchronized(this) { job?.takeIf { it.isActive } ?: run { job = mine; null } } ?: break
             if (_state.value is State.Connecting || _state.value is State.Typing) {
@@ -169,7 +177,7 @@ class CodeKeyboard(
         if (job?.isActive != true) _state.value = State.Idle
     }
 
-    private suspend fun run(b: KeyboardStore.Board, text: String, language: String, sent: CompletableDeferred<KeyboardError?>) {
+    private suspend fun run(b: KeyboardStore.Board, make: (BoardStatus) -> Strokes, sent: CompletableDeferred<KeyboardError?>) {
         closing?.cancel()
         _state.value = State.Connecting
         try {
@@ -186,10 +194,9 @@ class CodeKeyboard(
                 // Just plugged in, or the computer is waking up.
                 status = withTimeoutOrNull(2_500) { l.status.first { it == null || it.computer } } ?: throw BoardException(KeyboardError.NO_COMPUTER)
             }
-            val pattern = store.pattern.value
-            val strokes = KeyStrokes(pattern).build(text, language, status.capsLock)
+            val strokes = make(status)
             _state.value = State.Typing(0, strokes.count)
-            upload(l, strokes, pattern.holdMs, status.job)
+            upload(l, strokes, store.pattern.value.holdMs, status.job)
             sent.complete(null)
             follow(l, strokes, status.job)
         } catch (e: BoardException) {

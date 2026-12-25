@@ -156,6 +156,7 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onImage: (AttachmentRef) -
     // The in-app camera: a popup above the composer (back camera only), each shot attached at once.
     var cameraOpen by rememberSaveable { mutableStateOf(false) }
     val instantSend by vm.instantSend.collectAsStateWithLifecycle()
+    val pcScreen by vm.pcScreen.collectAsStateWithLifecycle()
     val keyboard = LocalSoftwareKeyboardController.current
     val openCamera = {
         keyboard?.hide()
@@ -253,6 +254,12 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onImage: (AttachmentRef) -
                         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
                         if (granted) openCamera() else cameraPermission.launch(Manifest.permission.CAMERA)
                     },
+                    onScreenshot = if (pcScreen) {
+                        {
+                            scope.launch { snackbar.showSnackbar(resources.getString(R.string.scr_taking)) }
+                            vm.takeScreenshot { msg -> scope.launch { snackbar.showSnackbar(resources.getString(msg)) } }
+                        }
+                    } else null,
                     onAction = {
                         when (action) {
                             ComposerAction.SEND -> if (mic == MicState.IDLE && vm.send()) {

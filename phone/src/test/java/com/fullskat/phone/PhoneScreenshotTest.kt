@@ -685,17 +685,31 @@ val area = PI * r * r // 28.27
     ) {
         shot(name) {
             com.fullskat.phone.ui.keyboard.KeyboardContent(
-                board, search, com.fullskat.phone.keyboard.CodeKeyboard.State.Idle, com.fullskat.phone.keyboard.TypingPattern(), {}, {}, {}, {}, {}, {},
+                board, search, com.fullskat.phone.keyboard.CodeKeyboard.State.Idle, com.fullskat.phone.keyboard.TypingPattern(),
+                onPattern = {}, onLook = {}, onPair = {}, onForget = {}, onTest = {}, pcScreen = board != null, onPcScreen = {}, onBack = {},
             )
         }
         if (toEnd) {
-            compose.onNode(androidx.compose.ui.test.hasScrollAction()).performScrollToIndex(if (board == null) 13 else 14)
+            compose.onNode(androidx.compose.ui.test.hasScrollAction()).performScrollToIndex(if (board == null) 13 else 17)
             settle()
             capture(name)
         }
     }
 
     @Test fun keyboard_setup() = keyboard("70_keyboard_setup", null)
+
+    @Config(qualifiers = "+ru")
+    @Test fun keyboard_pc_screen_ru() {
+        shot("73_keyboard_pc_ru") {
+            com.fullskat.phone.ui.keyboard.KeyboardContent(
+                esp, com.fullskat.phone.ui.keyboard.BoardSearch.Off, com.fullskat.phone.keyboard.CodeKeyboard.State.Idle, com.fullskat.phone.keyboard.TypingPattern(),
+                onPattern = {}, onLook = {}, onPair = {}, onForget = {}, onTest = {}, pcScreen = true, onPcScreen = {}, onBack = {},
+            )
+        }
+        compose.onNode(androidx.compose.ui.test.hasScrollAction()).performScrollToIndex(16)
+        settle()
+        capture("73_keyboard_pc_ru")
+    }
 
     @Test fun keyboard_found() = keyboard("70b_keyboard_found", null, com.fullskat.phone.ui.keyboard.BoardSearch.Looking(listOf(esp)))
 

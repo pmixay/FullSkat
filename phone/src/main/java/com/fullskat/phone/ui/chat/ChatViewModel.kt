@@ -1,6 +1,7 @@
 package com.fullskat.phone.ui.chat
 
 import android.net.Uri
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -22,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 /** One dialog: its messages, the turn in progress and the composer's draft. */
@@ -126,6 +128,36 @@ class ChatViewModel(private val app: PhoneContainer, val dialogId: String) : Vie
 
     /** The ESP32 keyboard the code blocks are typed with. */
     val keyboard get() = app.keyboard
+
+    /** Whether the computer-screenshot action is offered (the keyboard's PC-screen feature is on). */
+    val pcScreen: StateFlow<Boolean> = app.keyboardStore.pcScreen
+
+    private val _screenshotBusy = mutableStateOf(false)
+    val screenshotBusy: State<Boolean> get() = _screenshotBusy
+
+    /** Grabs the computer's screen through the board and attaches it as a photo. [onError] gets a message to show. */
+    fun takeScreenshot(onError: (Int) -> Unit) {
+        if (_screenshotBusy.value || images.size >= MAX_IMAGES) return
+        _screenshotBusy.value = true
+        viewModelScope.launch {
+            try {
+                val bytes = app.pcScreen.grab(app.keyboard)
+                val uri = withContext(Dispatchers.IO) {
+                    val dir = java.io.File(app.appContext.cacheDir, "screenshot").apply { mkdirs() }
+                    val file = java.io.File(dir, "SCR_${System.currentTimeMillis()}.jpg")
+                    file.writeBytes(bytes)
+                    androidx.core.content.FileProvider.getUriForFile(app.appContext, "${app.appContext.packageName}.files", file)
+                }
+                addImages(listOf(uri))
+            } catch (e: com.fullskat.phone.keyboard.PcScreen.Failure) {
+                onError(e.messageRes)
+            } catch (e: Exception) {
+                onError(com.fullskat.phone.R.string.scr_err_failed)
+            } finally {
+                _screenshotBusy.value = false
+            }
+        }
+    }
 
     fun dismissError() = app.turns.dismiss(dialogId)
 

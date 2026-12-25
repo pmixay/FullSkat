@@ -151,6 +151,14 @@ class CodeKeyboardTest {
     private fun run(block: suspend () -> Unit) = runBlocking { withTimeout(10_000) { block() } }
     private suspend fun ended() = keyboard.state.first { it is State.Done || it is State.Failed || it is State.Idle }
 
+    @Test fun `launchHelper types Win+R and the command on the board`() = run {
+        store.setBoard(address)
+        assertNull(keyboard.launchHelper("pyw app.pyw --token zz"))
+        assertEquals(State.Done(0), ended())
+        // FakeComputer types the "r" of Win+R as a letter, then the command, then Enter.
+        assertEquals("rpyw app.pyw --token zz\n", radio.board.computer.toString())
+    }
+
     @Test fun `long code goes through a small buffer whole`() = run {
         val code = (1..60).joinToString("\n") { "line $it: value = $it;" }
         assertNull(keyboard.type(code))

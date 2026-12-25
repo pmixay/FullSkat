@@ -2,4 +2,6 @@
 <paths>
     <!-- Photos from the camera; the cache may be cleared at any time once they are uploaded. -->
     <cache-path name="camera" path="camera/" />
+    <!-- Screenshots of the computer, waiting to be attached; cleared once uploaded. -->
+    <cache-path name="screenshot" path="screenshot/" />
 </paths>
