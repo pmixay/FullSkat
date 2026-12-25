@@ -26,12 +26,8 @@ sealed interface BoardSearch {
 /** Settings → Keyboard (ESP32): the board and how it types. */
 class KeyboardViewModel(app: PhoneContainer) : ViewModel() {
     val keyboard = app.keyboard
-    private val store = app.keyboardStore
     val board: StateFlow<KeyboardStore.Board?> = keyboard.board
     val pattern: StateFlow<TypingPattern> = keyboard.pattern
-    val pcScreen: StateFlow<Boolean> = store.pcScreen
-
-    fun setPcScreen(on: Boolean) = store.setPcScreen(on)
 
     private val _search = MutableStateFlow<BoardSearch>(BoardSearch.Off)
     val search: StateFlow<BoardSearch> = _search.asStateFlow()

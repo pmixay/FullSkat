@@ -74,7 +74,6 @@ fun KeyboardScreen(vm: KeyboardViewModel, onBack: () -> Unit) {
     val pattern by vm.pattern.collectAsStateWithLifecycle()
     val search by vm.search.collectAsStateWithLifecycle()
     val state by vm.keyboard.state.collectAsStateWithLifecycle()
-    val pcScreen by vm.pcScreen.collectAsStateWithLifecycle()
     // Both are asked as one question ("nearby devices").
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
         if (granted.values.all { it }) vm.look() else vm.denied()
@@ -90,8 +89,6 @@ fun KeyboardScreen(vm: KeyboardViewModel, onBack: () -> Unit) {
         onPair = vm::pair,
         onForget = vm::forget,
         onTest = { vm.test(sample) },
-        pcScreen = pcScreen,
-        onPcScreen = vm::setPcScreen,
         onBack = onBack,
         bar = { TypingBar(vm.keyboard, Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp)) },
     )
@@ -109,8 +106,6 @@ fun KeyboardContent(
     onPair: (KeyboardStore.Board) -> Unit,
     onForget: () -> Unit,
     onTest: () -> Unit,
-    pcScreen: Boolean = false,
-    onPcScreen: (Boolean) -> Unit = {},
     onBack: () -> Unit,
     bar: @Composable () -> Unit = {},
 ) {
@@ -182,21 +177,6 @@ fun KeyboardContent(
             item {
                 StepSlider(stringResource(R.string.kb_hold), HOLDS, pattern.holdMs, { msText(it) }, stringResource(R.string.kb_hold_desc)) {
                     onPattern(pattern.copy(holdMs = it))
-                }
-            }
-
-            if (board != null) {
-                item { SectionHeader(stringResource(R.string.scr_title)) }
-                item {
-                    SwitchRow(R.string.scr_title, R.string.scr_desc, pcScreen, onPcScreen)
-                }
-                if (pcScreen) item {
-                    Text(
-                        stringResource(R.string.scr_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Ember.label,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
                 }
             }
 

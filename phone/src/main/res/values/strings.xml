@@ -625,12 +625,4 @@
         <item quantity="one">Typed, except %1$d character no key has</item>
         <item quantity="other">Typed, except %1$d characters no key has</item>
     </plurals>
-    <!-- Screenshots of the computer, through the ESP32 keyboard's PC helper (tools/pc-screenshot). -->
-    <string name="scr_attach">Computer screenshot</string>
-    <string name="scr_taking">Taking a screenshot of the computer\u2026</string>
-    <string name="scr_title">Screenshots from the computer</string>
-    <string name="scr_desc">Code blocks also let the board grab the computer\u2019s screen and attach it here, over Wi-Fi</string>
-    <string name="scr_hint">Install the small helper on the computer once (tools/pc-screenshot): put fullskat_screen.pyw in your home folder and run \"pip install pillow zeroconf\". The phone and the computer must be on the same Wi-Fi, and the board plugged into that computer. The first screenshot opens Run on the computer to start the helper; allow Python through the firewall.</string>
-    <string name="scr_err_no_helper">The computer did not answer. Is the helper installed, and are both on the same Wi-Fi?</string>
-    <string name="scr_err_failed">The screenshot could not be fetched from the computer</string>
 </resources>

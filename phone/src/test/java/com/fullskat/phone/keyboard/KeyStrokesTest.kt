@@ -109,25 +109,4 @@ class KeyStrokesTest {
         assertEquals(BoardStatus(1, computer = true, typing = true, capsLock = true, job = 9, stop = BoardStatus.Stop.BUTTON, received = 5, done = 4, capacity = 40960, firmware = 1), status)
         assertEquals(null, BoardStatus.parse(ByteArray(5)))
     }
-
-    @Test fun `launch opens Run and types the command`() {
-        val cmd = "pyw %USERPROFILE%\\fullskat_screen.pyw --token 0a1b2c"
-        val s = KeyStrokes(fast).launch(cmd)
-        // The key strokes, skipping the waits.
-        val keys = (s.bytes.indices step 2).map { s.bytes[it].toInt() and 0xFF to (s.bytes[it + 1].toInt() and 0xFF) }
-            .filter { it.second != KeyStrokes.OP_WAIT_MS && it.second != KeyStrokes.OP_WAIT_10MS }
-        assertEquals("Win+R first", KeyStrokes.GUI to 0x15, keys.first())
-        assertEquals("Enter last", 0 to KeyStrokes.ENTER, keys.last())
-        // Everything after the Win+R chord, played on a computer, is the command then a newline.
-        val rest = keys.drop(1).flatMap { listOf(it.first.toByte(), it.second.toByte()) }.toByteArray()
-        assertEquals("$cmd\n", FakeComputer().play(rest).toString())
-        assertEquals(0, s.skipped)
-    }
-
-    @Test fun `launch undoes caps lock so the token keeps its case`() {
-        val s = KeyStrokes(fast).launch("token abcDEF", capsLock = true)
-        val c = FakeComputer(capsLock = true)
-        c.play(s.bytes)
-        assertEquals("rtoken abcDEF\n", c.toString()) // "r" from Win+R, which FakeComputer types as a letter
-    }
 }

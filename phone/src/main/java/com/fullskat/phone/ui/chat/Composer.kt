@@ -93,7 +93,6 @@ fun Composer(
     canAttach: Boolean,
     onGallery: () -> Unit,
     onCamera: () -> Unit,
-    onScreenshot: (() -> Unit)? = null,
     onAction: () -> Unit,
     onMic: () -> Unit,
     modifier: Modifier = Modifier,
@@ -151,7 +150,7 @@ fun Composer(
             Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
-            AttachButton(enabled = canAttach && uploading == null, onGallery = onGallery, onCamera = onCamera, onScreenshot = onScreenshot)
+            AttachButton(enabled = canAttach && uploading == null, onGallery = onGallery, onCamera = onCamera)
             TextField(
                 // while images upload, the text on its way stays in view (locked)
                 value = uploading?.let { TextFieldValue(it.draft.text) } ?: input,
@@ -189,7 +188,7 @@ fun Composer(
 }
 
 @Composable
-private fun AttachButton(enabled: Boolean, onGallery: () -> Unit, onCamera: () -> Unit, onScreenshot: (() -> Unit)?) {
+private fun AttachButton(enabled: Boolean, onGallery: () -> Unit, onCamera: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { menu = true }, enabled = enabled, modifier = Modifier.padding(bottom = 2.dp).size(48.dp)) {
@@ -206,13 +205,6 @@ private fun AttachButton(enabled: Boolean, onGallery: () -> Unit, onCamera: () -
                 leadingIcon = { Icon(painterResource(R.drawable.ic_camera), contentDescription = null) },
                 onClick = { menu = false; onCamera() },
             )
-            if (onScreenshot != null) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.scr_attach)) },
-                    leadingIcon = { Icon(painterResource(com.fullskat.core.R.drawable.ic_monitor), contentDescription = null) },
-                    onClick = { menu = false; onScreenshot() },
-                )
-            }
         }
     }
 }

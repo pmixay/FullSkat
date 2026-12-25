@@ -52,29 +52,6 @@ class KeyStrokes(private val pattern: TypingPattern, private val random: Random 
         return Strokes(out.toByteArray(), skipped, waits + keys * (pattern.holdMs + 2L))
     }
 
-    /**
-     * The strokes that open the Run box (Win+R) and run [command], for the PC screenshot helper. Plain ASCII on the US
-     * layout; [capsLock] on the computer is undone first so the token keeps its case.
-     */
-    fun launch(command: String, capsLock: Boolean = false): Strokes {
-        editor = false
-        russian = false
-        pause(pattern.startDelayMs.coerceAtLeast(300))
-        // With Caps Lock as the layout switch its light means the layout, not capitals.
-        val undoCaps = capsLock && pattern.layoutKeys != LayoutKeys.CAPS_LOCK
-        if (undoCaps) capsLock()
-        key(GUI, US.getValue('r') and 0xFF) // Win+R
-        pause(RUN_OPEN_MS)                   // the Run box opens with its last command selected, so typing replaces it
-        command.forEach {
-            put(it)
-            typed()
-        }
-        key(0, ENTER)
-        pause(RUN_LAUNCH_MS)
-        if (undoCaps) capsLock()
-        return Strokes(out.toByteArray(), skipped, waits + keys * (pattern.holdMs + 2L))
-    }
-
     private fun newLine() {
         if (editor) {
             key(0, ESC) // an open suggestion list would take the Enter
@@ -195,8 +172,6 @@ class KeyStrokes(private val pattern: TypingPattern, private val random: Random 
 
         private const val LAYOUT_SETTLE_MS = 120
         private const val CAPS_SETTLE_MS = 60
-        private const val RUN_OPEN_MS = 700
-        private const val RUN_LAUNCH_MS = 500
 
         /** Blocks for a terminal: there is no editor to tidy up after, and Esc or Home would do harm. */
         private val SHELLS = setOf(

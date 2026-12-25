@@ -627,11 +627,4 @@
         <item quantity="many">Напечатано без %1$d символов, которых нет на клавиатуре</item>
         <item quantity="other">Напечатано без %1$d символа, которых нет на клавиатуре</item>
     </plurals>
-    <string name="scr_attach">Снимок экрана компьютера</string>
-    <string name="scr_taking">Делаю снимок экрана компьютера\u2026</string>
-    <string name="scr_title">Снимки экрана компьютера</string>
-    <string name="scr_desc">У блоков кода появляется снимок экрана компьютера — плата делает его и прикладывает сюда по Wi-Fi</string>
-    <string name="scr_hint">Один раз установите на компьютер маленький помощник (tools/pc-screenshot): положите fullskat_screen.pyw в домашнюю папку и выполните \"pip install pillow zeroconf\". Телефон и компьютер должны быть в одной сети Wi-Fi, а плата воткнута в этот компьютер. Первый снимок откроет «Выполнить» на компьютере, чтобы запустить помощник; разрешите Python в брандмауэре.</string>
-    <string name="scr_err_no_helper">Компьютер не ответил. Помощник установлен и оба в одной сети Wi-Fi?</string>
-    <string name="scr_err_failed">Не удалось получить снимок экрана с компьютера</string>
 </resources>

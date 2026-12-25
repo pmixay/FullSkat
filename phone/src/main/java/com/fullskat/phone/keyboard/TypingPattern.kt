@@ -69,26 +69,11 @@ class KeyboardStore(context: Context) {
     data class Board(val address: String, val name: String)
 
     private val prefs = context.getSharedPreferences("keyboard", Context.MODE_PRIVATE)
-    private val _pcScreen = MutableStateFlow(prefs.getBoolean(PC_SCREEN, false))
     private val _board = MutableStateFlow(prefs.getString(ADDRESS, null)?.let { Board(it, prefs.getString(NAME, null) ?: it) })
     private val _pattern = MutableStateFlow(load())
 
     val board: StateFlow<Board?> = _board.asStateFlow()
     val pattern: StateFlow<TypingPattern> = _pattern.asStateFlow()
-
-    /** Whether code blocks can be typed as screenshots from the computer (the PC helper, tools/pc-screenshot). */
-    val pcScreen: StateFlow<Boolean> = _pcScreen.asStateFlow()
-
-    fun setPcScreen(on: Boolean) {
-        prefs.edit().putBoolean(PC_SCREEN, on).apply()
-        _pcScreen.value = on
-    }
-
-    /** The one-time token the PC helper is launched with and answers to; made once and kept on this phone. */
-    fun screenToken(): String = prefs.getString(TOKEN, null) ?: buildString {
-        val chars = "0123456789abcdef"
-        repeat(32) { append(chars[kotlin.random.Random.nextInt(16)]) }
-    }.also { prefs.edit().putString(TOKEN, it).apply() }
 
     fun setBoard(board: Board?) {
         prefs.edit().apply {
@@ -125,7 +110,5 @@ class KeyboardStore(context: Context) {
     private companion object {
         const val ADDRESS = "address"
         const val NAME = "name"
-        const val PC_SCREEN = "pc_screen"
-        const val TOKEN = "screen_token"
     }
 }
