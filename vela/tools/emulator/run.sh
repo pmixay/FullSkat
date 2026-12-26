@@ -23,7 +23,8 @@ open(p, 'w').write(s.replace(old, "cache: { linked: true, dialogs: [%s]," % item
 PY
 fi
 if [ "$1" = --phone ]; then
-  cp "$vela/tools/emulator/interconnect-http.js" "$work/src/common/"
+  # ".in": the toolkit looks through every .js file of the project and would ask for this one's feature in the real app too.
+  cp "$vela/tools/emulator/interconnect-http.js.in" "$work/src/common/interconnect-http.js"
   sed -i "s#from '@system.interconnect'#from './interconnect-http'#" "$work/src/common/link.js"
   sed -i 's#"name": "system.interconnect"#"name": "system.fetch"#' "$work/src/manifest.json"
   grep -q interconnect-http "$work/src/common/link.js" && grep -q system.fetch "$work/src/manifest.json"
