@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.fullskat.core.audio.AudioCapture
 import com.fullskat.core.audio.AudioFrame
 import com.fullskat.core.db.MessageEntity
+import com.fullskat.core.net.MessageStatus
 import com.fullskat.core.net.Roles
 import com.fullskat.core.speech.ListenEvent
 import com.fullskat.core.speech.SpeechEngine
@@ -265,6 +266,41 @@ class LiteSessionTest {
         // A message that is gone: the watch hears it, so its button goes.
         runBlocking { s.onMessage(JSONObject().put("t", "more").put("d", d).put("i", "gone").put("at", 9).put("v", 2)) }
         assertEquals("" to 0, sent.last().getString("x") to sent.last().getInt("n"))
+    }
+
+    /**
+     * The phone saves an answer while it arrives. The watch takes the last message of a reopened dialog for complete when
+     * it is an answer, so that half must not be among the messages: its rest would never be shown.
+     */
+    @Test
+    fun aDialogReopenedWhileTheAnswerArrivesGetsAllOfIt() {
+        val d = runBlocking { container.core.sync.newDialog() }
+        fun save(text: String, status: String) = runBlocking { container.core.db.dao().upsertMessage(MessageEntity(id = "a1", dialogId = d, role = Roles.ASSISTANT, createdAt = 2, content = text, status = status)) }
+        runBlocking { container.core.db.dao().upsertMessage(MessageEntity(id = "q1", dialogId = d, role = Roles.USER, createdAt = 1, content = "Вопрос")) }
+        val s = session("")
+        fun open() = runBlocking { s.onMessage(JSONObject().put("t", "open").put("d", d).put("v", 2)) }
+        val half = "Первая половина ответа"
+        save(half, MessageStatus.STREAMING)
+        container.turns.show(d, Turn.Answering("a1", half, ""))
+        open()
+        await("the answer so far") { "delta" in types() }
+
+        sent.clear() // the watch closed the app and it is opened again
+        open()
+        val items = sent.first { it.getString("t") == "messages" }.getJSONArray("items")
+        assertEquals("only the question", listOf("u"), List(items.length()) { items.getJSONObject(it).getString("r") })
+        Thread.sleep(LiteSession.DELTA_EVERY_MS)
+        val full = "$half и вторая"
+        container.turns.show(d, Turn.Answering("a1", full, ""))
+        await("the next words") { "delta" in types() }
+        save(full, MessageStatus.DONE)
+        container.turns.stopAll()
+        await("the end of the answer") { "done" in types() }
+        assertEquals(full, shownOnWatch(sent))
+
+        sent.clear()
+        open()
+        assertEquals("complete, it is a message like any other", full, sent.first().getJSONArray("items").getJSONObject(1).getString("x"))
     }
 
     /** A FullSkat Lite from before the pieces shows `x` as the whole text. */

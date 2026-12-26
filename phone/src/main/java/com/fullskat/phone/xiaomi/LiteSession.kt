@@ -88,6 +88,7 @@ class LiteSession(
                 warmUp()
                 shown = Shown() // the page has nothing of an answer that is arriving
                 sendMessages(d)
+                shown = Shown() // nor of what came before its messages
                 // An answer still arriving, asked before the link dropped (the earlier session went with it) or on
                 // the phone: its words go to the watch too.
                 val arriving = container.turns.turns.value[d].let { it != null && it !is Turn.Failed }
@@ -149,7 +150,14 @@ class LiteSession(
     private suspend fun sendMessages(dialogId: String) {
         if (!linked() || dialogId.isEmpty()) return
         val items = JSONArray()
-        val messages = core.db.dao().messages(dialogId).takeLast(MESSAGES)
+        // Not the answer that is arriving, which is saved as it grows: last in the list the watch takes it for complete
+        // and drops the rest. It comes as `delta`.
+        val arriving = when (val t = container.turns.turns.value[dialogId]) {
+            is Turn.Waiting -> t.answerId
+            is Turn.Answering -> t.answerId
+            else -> null
+        }
+        val messages = core.db.dao().messages(dialogId).filter { it.id != arriving }.takeLast(MESSAGES)
         messages.forEach { msg ->
             val user = msg.role == Roles.USER
             val o = JSONObject().put("r", if (user) "u" else "a")

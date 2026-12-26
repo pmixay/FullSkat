@@ -237,7 +237,7 @@ UTF-16 units. When the next question is asked, the long messages above go back t
 |---|---|
 | `state {linked, name, reason}` | Linked or not (`reason`: `signedOut`). |
 | `dialogs {items: [{id, title, at}]}` | Newest first, at most 20. |
-| `messages {d, items: [{r: "u"\|"a", x, n?, th?, err?, i?, k?}]}` | The last 8, plain text: the first 1200 characters of each, with the message's id `i` and whole length `n` when there is more. The newest one's next piece follows at once as `more`. With an ESP32 keyboard set up on the phone, answers with code carry their id `i` and the number of blocks `k`: one button each. |
+| `messages {d, items: [{r: "u"\|"a", x, n?, th?, err?, i?, k?}]}` | The last 8, plain text: the first 1200 characters of each, with the message's id `i` and whole length `n` when there is more. The newest one's next piece follows at once as `more`. An answer still arriving is not among them: it follows as `delta`. With an ESP32 keyboard set up on the phone, answers with code carry their id `i` and the number of blocks `k`: one button each. |
 | `more {d, i, at, x, n}` | Characters of message `i` from `at` on, of `n` in all (`x` empty and `n` 0: it is gone). |
 | `ready` | The phone hears the watch's microphone now: "Listening…" and a short vibration. Before it the watch shows "Turning the microphone on…", and a tap cancels. |
 | `ended` | Recording is over (a pause, or `stop`): "Recognising…" until the final `heard`. |

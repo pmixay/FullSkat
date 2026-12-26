@@ -496,6 +496,17 @@ test('chat: haptics off: no vibration', () => {
   assert.equal(p.calls.vibrate, 0)
 })
 
+test('chat: reopened while the answer arrives, it shows the question and then all of the answer', () => {
+  const p = chat()
+  p.receive({ t: 'messages', d: 'd1', items: [{ r: 'u', x: 'q' }] }) // the phone leaves the unfinished answer out
+  p.receive({ t: 'delta', d: 'd1', at: 0, x: 'First half' })
+  assert.equal(p.vm.state, 'answering')
+  p.receive({ t: 'delta', d: 'd1', at: 10, x: ' and second' })
+  p.receive({ t: 'done', d: 'd1', at: 21, x: '.', i: 'a1' })
+  assert.deepEqual(p.vm.messages.map((m) => m.x), ['q', 'First half and second.'])
+  assert.equal(p.vm.state, 'idle')
+})
+
 test('chat: opened while the link is down, it loads once the phone is back (link reopened, or the phone just speaks)', () => {
   for (const back of [{ t: 'open' }, { t: 'state', linked: true }]) {
     const p = chat() // its `open` was lost: no `messages` came
