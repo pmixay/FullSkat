@@ -126,6 +126,7 @@
     <string name="lite_mic_no_route">The watch\'s call audio did not start</string>
     <string name="lite_mic_closed">The watch closed its microphone</string>
     <string name="lite_mic_silent">The microphone gave only silence: open FullSkat on the phone once</string>
+    <string name="lite_mic_background">Open FullSkat on the phone once: Android allows the microphone only after that</string>
     <string name="lite_mic_record">The microphone could not record</string>
     <string name="lite_mic_error">Microphone error</string>
     <string name="err_no_camera">This phone has no back camera</string>
@@ -465,6 +466,7 @@
     <string name="xm_notif_connecting">Connecting to %1$s…</string>
     <string name="xm_notif_connected">Connected to %1$s</string>
     <string name="xm_notif_waiting">Waiting for %1$s</string>
+    <string name="xm_notif_mic">Tap to let %1$s use the microphone</string>
     <string name="xm_permissions">FullSkat needs Bluetooth (to talk to the watch), the microphone (the watch\'s call audio carries your question) and notifications (while it serves the watch).</string>
     <string name="xm_step_watch">Watch and key</string>
     <string name="xm_watch_b1">Pair the watch with Mi Fitness as usual: that sets up Bluetooth and calls on the watch.</string>

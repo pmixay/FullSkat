@@ -24,3 +24,45 @@ export function waitText(sec) {
   if (sec < 5400) return Math.round(sec / 60) + ' min'
   return Math.round(sec / 3600) + ' h'
 }
+
+/**
+ * The last [count] lines of [text], each of at most [width] characters: words still being recognised, where the newest
+ * must stay in sight. Lines are filled from the start of the text, so they only move up as it grows.
+ */
+export function lastLines(text, width, count) {
+  const lines = []
+  let line = ''
+  text.split(/\s+/).forEach((word) => {
+    if (line && line.length + 1 + word.length > width) {
+      lines.push(line)
+      line = word
+    } else line = line ? line + ' ' + word : word
+  })
+  lines.push(line)
+  return lines.slice(-count).join('\n')
+}
+
+/**
+ * A long text as several short ones, one under the other: while an answer grows only the last one is laid out again.
+ * Each ends at a line break of the text, or (a very long line) between two words.
+ */
+export function blocks(text, max = 600) {
+  const out = []
+  let rest = text
+  while (rest.length > max) {
+    let end = rest.lastIndexOf('\n', max)
+    while (end > 0 && rest[end - 1] === '\n') end-- // an empty line shows at the start of a block, not at its end
+    if (end < max / 3) end = rest.lastIndexOf(' ', max)
+    if (end < max / 3) {
+      const code = rest.charCodeAt(max - 1)
+      end = code >= 0xd800 && code < 0xdc00 ? max - 1 : max // not through an emoji
+      out.push(rest.slice(0, end))
+      rest = rest.slice(end)
+    } else {
+      out.push(rest.slice(0, end))
+      rest = rest.slice(end + 1)
+    }
+  }
+  out.push(rest)
+  return out
+}

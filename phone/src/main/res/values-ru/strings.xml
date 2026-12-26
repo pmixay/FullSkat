@@ -124,6 +124,7 @@
     <string name="lite_mic_no_route">Звук звонка с часов не включился</string>
     <string name="lite_mic_closed">Часы закрыли микрофон</string>
     <string name="lite_mic_silent">Микрофон дал только тишину: откройте FullSkat на телефоне</string>
+    <string name="lite_mic_background">Откройте FullSkat на телефоне: Android разрешит микрофон только после этого</string>
     <string name="lite_mic_record">Микрофон не смог записать</string>
     <string name="lite_mic_error">Ошибка микрофона</string>
     <string name="err_no_camera">На телефоне нет основной камеры</string>
@@ -467,6 +468,7 @@
     <string name="xm_notif_connecting">Подключение к %1$s…</string>
     <string name="xm_notif_connected">Подключено к %1$s</string>
     <string name="xm_notif_waiting">Ожидание %1$s</string>
+    <string name="xm_notif_mic">Нажмите, чтобы %1$s могли слышать вопросы</string>
     <string name="xm_permissions">FullSkat нужен Bluetooth (связь с часами), микрофон (вопрос идёт через звук звонка на часах) и уведомления (пока телефон обслуживает часы).</string>
     <string name="xm_step_watch">Часы и ключ</string>
     <string name="xm_watch_b1">Подключите часы в Mi Fitness как обычно: так настраиваются Bluetooth и звонки на часах.</string>

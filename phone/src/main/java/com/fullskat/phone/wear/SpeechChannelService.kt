@@ -4,14 +4,17 @@ import android.util.Log
 import com.fullskat.core.link.SpeechLink
 import com.fullskat.core.speech.ListenEvent
 import com.fullskat.phone.PhoneApp
+import com.fullskat.phone.keepAwake
 import com.fullskat.phone.speech.GigaAmSpeech
 import com.google.android.gms.wearable.ChannelClient
+import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.wearable.WearableListenerService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
@@ -24,12 +27,24 @@ import java.io.OutputStream
  * closed. A separate service from [PhoneWearService], so a long utterance never holds up linking messages.
  */
 class SpeechChannelService : WearableListenerService() {
+    /** The watch app opened ([SpeechLink.WARM_UP]): the model loads now, so its first question need not wait for it. */
+    override fun onMessageReceived(event: MessageEvent) {
+        if (event.path != SpeechLink.WARM_UP) return
+        val speech = PhoneApp.container(this).speech
+        if (!speech.available) return
+        runBlocking {
+            coroutineContext.job.keepAwake(this@SpeechChannelService, MAX_UTTERANCE_MS)
+            speech.warmUp()
+        }
+    }
+
     override fun onChannelOpened(channel: ChannelClient.Channel) {
         if (channel.path != SpeechLink.PATH) return
         val channels = Wearable.getChannelClient(this)
         val speech = PhoneApp.container(this).speech
         // Callbacks run on the service's own background thread: blocking keeps the service alive for the utterance.
         runBlocking {
+            coroutineContext.job.keepAwake(this@SpeechChannelService, MAX_UTTERANCE_MS)
             withTimeoutOrNull(MAX_UTTERANCE_MS) {
                 var output: OutputStream? = null
                 try {

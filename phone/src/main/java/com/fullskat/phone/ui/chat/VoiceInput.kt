@@ -19,6 +19,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -26,6 +27,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.launch
 import kotlin.math.ln
@@ -63,7 +66,7 @@ class VoiceInput(
         fun onFinal(text: String)
         fun onLevel(value: Float)
         fun onError(error: VoiceError)
-        /** [Mode.RECORD]: recording ended, the recording is being recognised. */
+        /** Recording ended; what is not recognised yet still is ([Mode.RECORD]: all of it), then the text comes. */
         fun onRecognising() {}
     }
 
@@ -122,18 +125,20 @@ class VoiceInput(
 
     private suspend fun recognise(id: Int, frames: Flow<AudioFrame>, stop: MutableSharedFlow<Unit>): String = coroutineScope {
         val speech = engine()
-        // The microphone opens right away and its frames wait while the model loads (about a second, the first
-        // time), so the first words are not lost.
-        val captured = frames.buffer(Channel.UNLIMITED).produceIn(this)
-        if (!speech.loaded) speech.warmUp()
         val detector = EndpointDetector()
-        val pcm = captured.consumeAsFlow().untilEndpoint(detector, stopRequested = { stop.replayCache.isNotEmpty() }) { f ->
+        // The microphone runs on its own: the level, the end of speech and [stop] act on the sound as it is recorded,
+        // however long the model takes to load (seconds on a phone) or to catch up. What was recorded waits here, and
+        // all of it is recognised, also when [stop] came first.
+        val captured = frames.untilEndpoint(detector, stopRequested = { stop.replayCache.isNotEmpty() }) { f ->
             val value = level(f.rms)
             main.post { if (id == session) listener.onLevel(value) }
-        }
+        }.onCompletion { e -> if (e == null) main.post { if (id == session) listener.onRecognising() } }
+            .flowOn(Dispatchers.Default).buffer(Channel.UNLIMITED).produceIn(this)
+        if (!speech.loaded) speech.warmUp()
         var final: String? = null
         var last = ""
-        speech.listen(pcm, stop).collect { ev ->
+        // The sound ends by itself (above): a stop signal here would throw away what is still waiting.
+        speech.listen(captured.consumeAsFlow(), flow { awaitCancellation() }).collect { ev ->
             when (ev) {
                 ListenEvent.Ready -> Unit
                 is ListenEvent.Partial -> if (ev.text.isNotBlank()) {

@@ -40,7 +40,12 @@ class AppContainer(val appContext: Context) {
     suspend fun speechEngine(): SpeechEngine =
         if (settings.current().betterTranscription) FallbackSpeech(phoneSpeech, speech) else speech
 
-    fun newTurn(): AssistantTurn = AssistantTurn(context, core, settings, ::speechEngine, audioCapture)
+    /** The app came on screen: with Better transcription on, the phone loads its model now, before the first question. */
+    suspend fun warmUpPhoneSpeech() {
+        if (settings.current().betterTranscription) phoneSpeech.warmUp()
+    }
+
+    fun newTurn(): AssistantTurn = AssistantTurn(context, core, settings, ::speechEngine) { audioCapture.frames() }
 }
 
 class FullSkatApp : Application() {

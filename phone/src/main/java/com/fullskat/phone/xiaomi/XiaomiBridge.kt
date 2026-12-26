@@ -6,6 +6,7 @@ import android.bluetooth.BluetoothSocket
 import android.content.Context
 import android.os.Build
 import com.fullskat.phone.PhoneContainer
+import com.fullskat.phone.keepAwake
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -55,7 +56,13 @@ class XiaomiBridge(private val container: PhoneContainer) {
     val store = XiaomiStore(container.appContext)
     private val context: Context = container.appContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val mic = HeadsetMic(context, log = ::log)
+    private val mic = HeadsetMic(context, refused = { micRefused.value }, log = ::log)
+
+    /**
+     * Android refused [LiteBridgeService] the microphone: it was started without the app on screen. The link works;
+     * questions wait until the app is opened, which starts the service again.
+     */
+    val micRefused = MutableStateFlow(false)
 
     private val _status = MutableStateFlow(Status())
     val status: StateFlow<Status> = _status.asStateFlow()
@@ -188,6 +195,7 @@ class XiaomiBridge(private val container: PhoneContainer) {
                         ch.messages.collect { m ->
                             _status.update { it.copy(appHeardAt = System.currentTimeMillis()) }
                             launch { runCatching { session.onMessage(m) }.onFailure { log("message failed: $it") } }
+                                .keepAwake(context, LiteSession.MESSAGE_AWAKE_MS)
                         }
                     }
                     launch {

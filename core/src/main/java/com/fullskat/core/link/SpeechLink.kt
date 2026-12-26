@@ -12,10 +12,14 @@ import com.fullskat.core.speech.ListenEvent
  *   `F <text>` the final text (then the phone closes), `E <code> <message>` it cannot (then it closes); codes:
  *   [NO_MODEL] (GigaAM is not downloaded on the phone), `model` (it failed to load), `failed`.
  *
+ * [WARM_UP] is a message (no channel), sent when the watch app opens: the phone loads the model, which takes it seconds,
+ * before the first question. It has no answer.
+ *
  * Anything else, or no answer in time, and the watch recognises the utterance itself (it keeps the audio for that).
  */
 object SpeechLink {
     const val PATH = "/fullskat/speech"
+    const val WARM_UP = "/fullskat/speech-warm-up"
 
     /** The phone has no GigaAM (Settings → Speech recognition downloads it). */
     const val NO_MODEL = "no_model"

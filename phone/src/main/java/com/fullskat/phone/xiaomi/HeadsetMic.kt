@@ -109,6 +109,8 @@ class HeadsetMic(
     private val hasPermission: () -> Boolean = { context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED },
     private val routeWaitMs: Long = 4_000,
     private val settleMs: Long = 300,
+    /** Android refused the background service the microphone ([XiaomiBridge.micRefused]): it would record silence. */
+    private val refused: () -> Boolean = { false },
     private val log: (String) -> Unit = {},
 ) {
     /** [code]: "no_mic", "voice_no_model", or a "mic_*"/"voice_*" reason; [detail] for the log; [watchText] for the watch. */
@@ -120,20 +122,34 @@ class HeadsetMic(
     @Volatile private var voice: VoiceInput? = null
     @Volatile private var active = false
     @Volatile private var stopRequested = false
+    /** Called with the first real sound of a question, then dropped. */
+    @Volatile private var opened: (() -> Unit)? = null
+    @Volatile private var ended: () -> Unit = {}
     /** Voice recognition did not work and call audio did: later questions go straight to call audio. */
     @Volatile private var callOnly = false
     private val lock = Mutex()
 
     /**
-     * Listens once: [onPartial] with the words so far, [onLevel] 0..1; returns the final text ("" when nothing was
-     * heard). Throws only [Failure]. A second call waits for the first to release the route.
+     * Listens once: [onPartial] with the words so far, [onLevel] 0..1, [onOpen] once when the watch's microphone is
+     * really heard (opening it takes seconds; what is said before is lost), [onEnd] when recording ended and the rest is
+     * being recognised; returns the final text ("" when nothing was heard). Throws only [Failure]. A second call waits
+     * for the first to release the route.
      */
-    suspend fun listen(watchAddress: String?, onPartial: (String) -> Unit, onLevel: (Float) -> Unit): String = lock.withLock {
+    suspend fun listen(
+        watchAddress: String?,
+        onPartial: (String) -> Unit,
+        onLevel: (Float) -> Unit,
+        onOpen: () -> Unit = {},
+        onEnd: () -> Unit = {},
+    ): String = lock.withLock {
         active = true
         stopRequested = false
+        opened = onOpen
+        ended = onEnd
         try {
             if (!speechAvailable()) throw Failure(NO_MODEL, "GigaAM is not downloaded")
             if (!hasPermission()) throw Failure("voice_no_permission", "RECORD_AUDIO is not granted", context.getString(R.string.lite_mic_no_permission))
+            if (refused()) throw Failure("mic_background", "the service was started without the app on screen, so Android refuses it the microphone", context.getString(R.string.lite_mic_background))
             val missing = runCatching { headset.find(watchAddress) }.getOrElse { if (it is CancellationException) throw it else "$it" }
             if (missing != null) log("mic: headset: $missing")
             val tryVoice = missing == null && !callOnly
@@ -250,7 +266,12 @@ class HeadsetMic(
         }
         val frames = capture(request)
             .onEach { f ->
-                if (f.pcm.all { it == 0.toByte() }) zeroFrames++ else { zeroFrames = 0; sound = true }
+                if (f.pcm.all { it == 0.toByte() }) zeroFrames++ else {
+                    zeroFrames = 0
+                    sound = true
+                    opened?.invoke()
+                    opened = null
+                }
                 if (strict && !sound && zeroFrames >= STRICT_SILENT_FRAMES) throw Unusable(silent())
             }
             .onCompletion { e -> if (e != null && e !is CancellationException) captureError = e }
@@ -263,6 +284,7 @@ class HeadsetMic(
                         override fun onPartial(text: String) { heard = true; onPartial(text) }
                         override fun onFinal(text: String) { if (cont.isActive) cont.resume(text) }
                         override fun onLevel(value: Float) = onLevel(value)
+                        override fun onRecognising() { if (sound) ended() }
                         override fun onError(error: VoiceError) {
                             if (!cont.isActive) return
                             val failed = captureError

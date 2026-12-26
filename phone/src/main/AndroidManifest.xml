@@ -23,6 +23,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- The processor stays on while a question from the watch is heard and answered; the link starts again with the phone. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_COMPANION_RUN_IN_BACKGROUND" />
     <uses-permission android:name="android.permission.REQUEST_COMPANION_START_FOREGROUND_SERVICES_FROM_BACKGROUND" />
@@ -101,6 +104,11 @@
                 <action android:name="com.google.android.gms.wearable.CHANNEL_EVENT" />
                 <data android:scheme="wear" android:host="*" android:path="/fullskat/speech" />
             </intent-filter>
+            <!-- The watch app opened: load the model for its first question. -->
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data android:scheme="wear" android:host="*" android:path="/fullskat/speech-warm-up" />
+            </intent-filter>
         </service>
 
         <!-- Linking a watch over the Wear OS data layer: the watch app asks, the phone answers with its session. -->
@@ -118,6 +126,14 @@
             android:name=".xiaomi.LiteBridgeService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice|microphone" />
+
+        <!-- The phone restarted or the app was updated: the watch link starts again without the app being opened. -->
+        <receiver android:name=".xiaomi.LiteStartReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- The pairing code for this phone's own wireless debugging, typed into a notification. -->
         <receiver android:name=".xiaomi.MiPairingReceiver" android:exported="false" />

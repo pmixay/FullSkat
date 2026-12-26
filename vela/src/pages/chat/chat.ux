@@ -15,8 +15,10 @@
             <image class="chevron {{ $item.open ? 'chevron-up' : '' }}" src="/common/chevron.png"></image>
           </div>
           <text class="think-text" if="{{ $item.th && $item.open }}">{{ $item.th }}</text>
-          <text class="bubble-user" if="{{ $item.r === 'u' }}">{{ $item.x }}</text>
-          <text class="bubble-bot" if="{{ $item.r === 'a' && ($item.x || !$item.th) }}">{{ $item.x || '…' }}</text>
+          <div class="bubble {{ $item.r === 'u' ? 'bubble-user' : 'bubble-bot' }}" if="{{ $item.r === 'u' || $item.x || !$item.th }}">
+            <text class="{{ $item.r === 'u' ? 'words-user' : 'words-bot' }}" for="{{ (n, block) in $item.blocks }}">{{ block || '…' }}</text>
+            <text class="more" if="{{ $item.n > $item.x.length }}" onclick="more($idx)">{{ $item.asked ? '…' : $t('chat.more') }}</text>
+          </div>
           <div class="code" for="{{ (n, code) in $item.codes }}" onclick="typeCode($item.i, n)">
             <image class="code-icon" src="/common/keyboard.png"></image>
             <text class="code-text">{{ $t('chat.typeCode') }}{{ code }}</text>
@@ -56,8 +58,8 @@
     <div class="overlay" if="{{ state === 'listening' || state === 'finishing' }}" onclick="finish">
       <div class="halo" style="border-width: {{ halo }}px; border-color: {{ haloColor }};"></div>
       <div class="rim"></div>
-      <text class="{{ partial ? 'partial' : 'partial hint-text' }}">{{ partial || $t('chat.listening') }}</text>
-      <text class="send-hint">{{ state === 'finishing' ? '…' : $t('chat.tapToSend') }}</text>
+      <text class="{{ partial ? 'partial' : 'partial hint-text' }}">{{ words || $t(state === 'finishing' ? 'chat.recognising' : open ? 'chat.listening' : 'chat.opening') }}</text>
+      <text class="send-hint">{{ $t(state === 'finishing' ? (partial ? 'chat.recognising' : 'chat.tapToCancel') : open ? 'chat.tapToSend' : 'chat.tapToCancel') }}</text>
     </div>
   </stack>
 </template>
@@ -65,10 +67,15 @@
 <script>
 import vibrator from '@system.vibrator'
 import router from '@system.router'
-import { waitText } from '../../common/util'
+import { blocks, lastLines, waitText } from '../../common/util'
 
 // Only the newest messages stay on the watch (memory): the phone sends at most this many, already trimmed.
 const KEEP = 8
+// Characters an earlier message keeps once the next question is asked (memory again): "Show more" brings the rest back.
+const PART = 1200
+
+// Pauses between the jumps to the newest message (scrollDown).
+const SCROLL_AGAIN = [60, 150, 300, 500]
 
 // How long the phone may stay silent before the watch gives up (it cannot see a refused send, and a phone that
 // never answers would leave the full-screen listening view, or the spinner, on for ever).
@@ -85,7 +92,10 @@ export default {
     messages: [],
     // idle | listening | finishing | thinking | answering | failed
     state: 'idle',
-    partial: '',
+    // While listening: the watch's microphone is really recorded (`ready`). The phone needs seconds to open it.
+    open: false,
+    partial: '', // the words heard so far
+    words: '', // and as many of the last ones as fit the screen
     halo: 8,
     haloColor: 'rgba(255,179,92,0.10)',
     error: '',
@@ -147,13 +157,23 @@ export default {
       case 'messages':
         this.loaded = true
         if (this.state === 'idle' || this.state === 'failed') {
-          this.messages = (m.items || []).slice(-KEEP).map((o) => Object.assign(o, { codes: this.codes(o.k) }))
+          this.messages = (m.items || []).slice(-KEEP).map((o) => this.item(o))
           this.reading = false
           this.scrollDown()
         }
         break
+      case 'more':
+        this.addMore(m)
+        break
+      case 'ready': // the phone hears the watch now: speak
+        if (this.state === 'listening') this.opened()
+        break
+      case 'ended': // the phone stopped recording (a pause): the rest of the words are on their way
+        if (this.state === 'listening') this.finishing()
+        break
       case 'level':
         if (this.state === 'listening') {
+          if (m.v) this.opened()
           this.setLevel(m.v || 0)
           this.watch(SILENCE_LISTEN)
         }
@@ -161,15 +181,17 @@ export default {
       case 'heard':
         if (this.state !== 'listening' && this.state !== 'finishing') break // late: the screen was left or stopped
         if (!m.final) {
-          this.partial = m.x || ''
+          this.setPartial(this.partial.slice(0, m.at || 0) + (m.x || ''))
+          if (m.x) this.opened()
           this.watch(this.state === 'finishing' ? SILENCE_FINISH : SILENCE_LISTEN)
         } else if (!m.x) {
           this.state = 'idle'
           this.watch(0)
           this.fail('', this.$t('chat.notHeard'), 0)
         } else {
-          this.partial = ''
-          this.push({ r: 'u', x: m.x })
+          this.setPartial('')
+          this.shorten()
+          this.push(this.item({ r: 'u', x: m.x }))
           this.state = 'thinking'
           this.watch(SILENCE_ANSWER)
           this.reading = false
@@ -180,7 +202,7 @@ export default {
         if (!this.expectingAnswer()) break // e.g. in flight when the answer was stopped
         this.state = 'answering'
         this.watch(SILENCE_ANSWER)
-        this.setAnswer(m.x || '', m.th || '', true)
+        this.setAnswer(m, true)
         break
       case 'state':
         // Not linked (any more): the phone answers `listen` and the like with `state`, nothing else would end the wait.
@@ -195,8 +217,8 @@ export default {
       case 'done':
         if (!this.expectingAnswer()) break
         this.watch(0)
-        this.setAnswer(m.x || '', m.th || '', false, m.i, m.k)
         this.state = 'idle'
+        this.setAnswer(m, false)
         if (this.$app.$def.cache.haptics) vibrator.vibrate({ mode: 'short' })
         break
       case 'typed': // the keyboard has the code, or `x` says why not
@@ -226,7 +248,7 @@ export default {
     if (m.code === 'signed_out') return this.leave()
     const busy = this.state === 'thinking' || this.state === 'answering'
     if (busy && this.messages.length && this.messages[this.messages.length - 1].r === 'u') {
-      this.messages.splice(this.messages.length - 1, 1, { r: 'u', x: this.messages[this.messages.length - 1].x, err: true })
+      this.change(this.messages.length - 1, { err: true })
     }
     this.state = 'failed'
     const code = m.code || ''
@@ -256,6 +278,11 @@ export default {
     this.errorTitle = ''
     this.wait = 0
     if (this.state === 'failed') this.state = 'idle'
+  },
+
+  setPartial(text) {
+    this.partial = text
+    this.words = lastLines(text, 15, 6)
   },
 
   setLevel(v) {
@@ -294,43 +321,87 @@ export default {
     }, ms)
   },
 
-  setAnswer(text, thinking, pending, id, k) {
-    const n = this.messages.length
-    const last = n ? this.messages[n - 1] : null
-    const open = last && last.r === 'a' ? !!last.open : false
-    const item = { r: 'a', x: text, th: thinking, p: pending, open: open, i: id, codes: this.codes(k) }
-    if (last && last.r === 'a' && last.p) this.messages.splice(n - 1, 1, item)
-    else this.push(item)
+  // A message as the page shows it. `n`: the length of all of it, when `x` is only the first piece.
+  item(o) {
+    const x = o.x || ''
+    return { r: o.r, x: x, blocks: blocks(x), n: o.n || 0, th: o.th || '', p: !!o.p, open: !!o.open, err: !!o.err, i: o.i, k: o.k, codes: this.codes(o.k), asked: !!o.asked }
+  },
+
+  change(index, fields) {
+    this.messages.splice(index, 1, this.item(Object.assign({}, this.messages[index], fields)))
+  },
+
+  // `at`: the words from there on, after what is already here (without it: all of them). Same for `th`: missing
+  // means unchanged.
+  setAnswer(m, pending) {
+    const last = this.messages.length - 1
+    const old = last >= 0 && this.messages[last].r === 'a' && this.messages[last].p ? this.messages[last] : null
+    const have = old ? old.x : ''
+    if (m.at > have.length) return this.load() // a part before it was missed: the phone starts over
+    const x = have.slice(0, m.at || 0) + (m.x || '')
+    const th = typeof m.th === 'string' ? m.th : old ? old.th : ''
+    const answer = this.item({ r: 'a', x: x, n: m.n, th: th, p: pending, open: old && old.open, i: m.i, k: m.k })
+    if (old) this.messages.splice(last, 1, answer)
+    else this.push(answer)
     if (!this.reading) this.scrollDown()
+  },
+
+  // "Show more" under a long message: the phone sends the next piece.
+  more(index) {
+    const m = this.messages[index]
+    if (m.asked) return
+    this.hold() // reading on from here, not jumping to the end
+    this.change(index, { asked: true })
+    this.$app.$def.link.send({ t: 'more', d: this.id, i: m.i, at: m.x.length })
+  },
+
+  addMore(m) {
+    for (let i = this.messages.length - 1; i >= 0; i--) {
+      const old = this.messages[i]
+      if (old.i !== m.i || old.x.length !== m.at) continue
+      this.change(i, { x: old.x + m.x, n: m.x ? m.n : 0, asked: false })
+      if (!this.reading && i === this.messages.length - 1) this.scrollDown()
+      return
+    }
+  },
+
+  // Before the next question: the long messages above go back to their first piece.
+  shorten() {
+    this.messages.forEach((m, i) => {
+      if (m.i && m.x.length > PART) this.change(i, { x: blocks(m.x, PART)[0], n: m.n || m.x.length, asked: false })
+    })
   },
 
   // The user dragged the chat (reading back): the answer's next words no longer pull it to the end, until the next
   // question or a reopened dialog.
   hold() {
     this.reading = true
+    clearTimeout(this.scrollTimer)
   },
 
   toggleThinking(index) {
-    const m = this.messages[index]
-    this.messages.splice(index, 1, { r: m.r, x: m.x, th: m.th, p: m.p, i: m.i, codes: m.codes, open: !m.open })
+    this.change(index, { open: !this.messages[index].open })
   },
 
   scrollDown() {
-    // A top beyond the end stops at the end: the newest message and the padding under it. Once more when the layout
-    // has caught up with a change made just before (the first can stop short of the new end).
-    const go = () => {
+    // Moving down by more than there is stops at the end: the newest message and the padding under it (scrollTo often
+    // does nothing on the watch's firmware, whatever its top). A new message is laid out
+    // some time after it was added (the watch is slow, and the listening view goes away at the same moment); a jump
+    // before that stops at the old end, so it is repeated until the layout is there for certain.
+    const go = (next) => {
       const list = this.$element('list')
-      if (list) list.scrollTo({ top: 100000, behavior: 'instant' })
+      if (list) list.scrollBy({ top: 100000, behavior: 'instant' })
+      if (next < SCROLL_AGAIN.length) this.scrollTimer = setTimeout(() => go(next + 1), SCROLL_AGAIN[next])
     }
-    go()
     clearTimeout(this.scrollTimer)
-    this.scrollTimer = setTimeout(go, 60)
+    go(0)
   },
 
   listen() {
     clearTimeout(this.errorTimer)
     this.dismiss()
-    this.partial = ''
+    this.setPartial('')
+    this.open = false
     this.setLevel(0)
     this.state = 'listening'
     this.watch(SILENCE_LISTEN)
@@ -338,17 +409,30 @@ export default {
     this.$app.$def.voice.start(this.id)
   },
 
+  // The cue to speak, once per question.
+  opened() {
+    if (this.open) return
+    this.open = true
+    if (this.$app.$def.cache.haptics) vibrator.vibrate({ mode: 'short' })
+  },
+
+  // Recording is over; the words not shown yet still come.
+  finishing() {
+    this.state = 'finishing'
+    this.setLevel(0)
+    this.watch(SILENCE_FINISH)
+  },
+
   finish() {
-    if (this.state === 'finishing') {
-      // A second tap: no answer to the first, leave the listening view (the phone is told to stop anyway).
+    if (this.state === 'finishing' || (this.state === 'listening' && !this.open)) {
+      // Nothing was recorded yet, or a second tap: leave the listening view (the phone is told to stop anyway).
       this.watch(0)
       this.$app.$def.voice.cancel(this.id)
       this.state = 'idle'
       return
     }
     if (this.state !== 'listening') return
-    this.state = 'finishing'
-    this.watch(SILENCE_FINISH)
+    this.finishing()
     this.$app.$def.voice.stop(this.id)
   },
 
@@ -356,10 +440,7 @@ export default {
     this.watch(0)
     this.$app.$def.voice.cancel(this.id)
     const n = this.messages.length
-    if (n && this.messages[n - 1].p) {
-      const m = this.messages[n - 1]
-      this.messages.splice(n - 1, 1, { r: 'a', x: m.x, th: m.th, p: false, open: m.open })
-    }
+    if (n && this.messages[n - 1].p) this.change(n - 1, { p: false })
     this.state = 'idle'
   },
 }
@@ -411,21 +492,39 @@ export default {
   flex-shrink: 0;
   height: 30px;
 }
+.bubble {
+  flex-shrink: 0;
+  flex-direction: column;
+  align-items: flex-start;
+}
 .bubble-user {
-  font-size: 30px;
-  line-height: 40px;
-  color: #ffe1be;
   background-color: #3a2a12;
   border-radius: 32px 32px 8px 32px;
   padding: 14px 24px;
 }
 .bubble-bot {
-  font-size: 30px;
-  line-height: 40px;
-  color: #f1f1f1;
   background-color: #1e1f24;
   border-radius: 32px 32px 32px 8px;
   padding: 14px 22px;
+}
+.words-user {
+  flex-shrink: 0;
+  font-size: 30px;
+  line-height: 40px;
+  color: #ffe1be;
+}
+.words-bot {
+  flex-shrink: 0;
+  font-size: 30px;
+  line-height: 40px;
+  color: #f1f1f1;
+}
+.more {
+  flex-shrink: 0;
+  font-size: 28px;
+  line-height: 40px;
+  color: #ffb35c;
+  padding: 10px 40px 6px 0;
 }
 .code {
   flex-direction: row;
@@ -583,9 +682,7 @@ export default {
   line-height: 48px;
   color: #ffe1be;
   text-align: center;
-  lines: 5;
-  text-overflow: ellipsis;
-  margin: 0 48px;
+  margin: 0 40px 24px 40px;
 }
 .hint-text {
   color: #b8b3aa;

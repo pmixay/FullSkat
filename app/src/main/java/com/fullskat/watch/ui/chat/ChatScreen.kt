@@ -245,7 +245,8 @@ fun ChatScreen(vm: AppViewModel, dialogId: String, autoListen: Boolean) {
             ListeningOverlay(
                 partial = listening?.partial.orEmpty(),
                 level = listening?.level ?: 0f,
-                finishing = turn is TurnState.Transcribing,
+                loading = turn is TurnState.Transcribing,
+                finishing = listening?.finishing == true,
                 onTap = { vm.finishListening() },
             )
         }
@@ -406,7 +407,7 @@ private fun ThinkingBlock(thinking: String, live: Boolean) {
  * of the round display, and a tap-anywhere-to-send affordance.
  */
 @Composable
-private fun ListeningOverlay(partial: String, level: Float, finishing: Boolean, onTap: () -> Unit) {
+private fun ListeningOverlay(partial: String, level: Float, loading: Boolean, finishing: Boolean, onTap: () -> Unit) {
     val animatedLevel by animateFloatAsState(targetValue = level.coerceIn(0f, 0.6f) / 0.6f, animationSpec = tween(90), label = "level")
     val accent = Tokens.accent
     Box(
@@ -440,7 +441,7 @@ private fun ListeningOverlay(partial: String, level: Float, finishing: Boolean, 
         ) {
             Box(Modifier.fillMaxWidth().heightIn(min = 124.dp), contentAlignment = Alignment.Center) {
                 Text(
-                    text = partial.ifBlank { stringResource(R.string.listening) },
+                    text = partial.ifBlank { stringResource(if (finishing) R.string.recognising else R.string.listening) },
                     color = if (partial.isBlank()) Tokens.userText else Tokens.onUserBubble,
                     fontSize = 19.sp,
                     lineHeight = 24.sp,
@@ -464,7 +465,11 @@ private fun ListeningOverlay(partial: String, level: Float, finishing: Boolean, 
             )
         }
         Text(
-            text = if (finishing) "…" else stringResource(R.string.tap_to_send),
+            text = when {
+                loading || (finishing && partial.isBlank()) -> "…"
+                !finishing -> stringResource(R.string.tap_to_send)
+                else -> stringResource(R.string.recognising)
+            },
             color = accent,
             fontSize = 11.sp,
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 22.dp),

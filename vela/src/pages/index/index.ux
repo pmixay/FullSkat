@@ -59,7 +59,7 @@ export default {
   onShow() {
     const link = this.$app.$def.link
     link.listen((m) => this.onMessage(m))
-    link.send({ t: 'hello', v: 1 })
+    link.send({ t: 'hello' })
     if (this.linked) link.send({ t: 'list' })
     this.checkTimer = setTimeout(() => {
       if (this.linked) return
@@ -70,7 +70,7 @@ export default {
     }, 5000)
     // Until the phone answers (it may connect later): say hello again now and then.
     this.helloTimer = setInterval(() => {
-      if (!this.answered) link.send({ t: 'hello', v: 1 })
+      if (!this.answered) link.send({ t: 'hello' })
     }, 8000)
   },
 
@@ -85,7 +85,7 @@ export default {
     if (m.t === 'link') {
       this.linkProblem = link.problemLine()
     } else if (m.t === 'open') {
-      link.send({ t: 'hello', v: 1 })
+      link.send({ t: 'hello' })
     } else if (m.t === 'state') {
       this.answered = true
       const was = this.linked

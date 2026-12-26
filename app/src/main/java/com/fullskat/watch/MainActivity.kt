@@ -5,8 +5,10 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.lifecycleScope
 import com.fullskat.watch.ui.FullSkatRoot
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 
 /** What an incoming intent asks the UI to do. */
 enum class LaunchRequest {
@@ -54,7 +56,9 @@ class MainActivity : ComponentActivity() {
     // Live updates from the phone only while the app is on screen: nothing runs in the background.
     override fun onStart() {
         super.onStart()
-        FullSkatApp.container(this).core.events.start()
+        val container = FullSkatApp.container(this)
+        container.core.events.start()
+        lifecycleScope.launch { container.warmUpPhoneSpeech() }
     }
 
     override fun onStop() {

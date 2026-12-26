@@ -7,14 +7,14 @@ installed, and it keeps at most 20 dialog titles and the last 8 messages of one 
 
 The watch has no internet for quick apps and no account of its own. The **phone app** does that work. It talks to the
 watch over Bluetooth with Xiaomi's own wear protocol, the way Mi Fitness does, and answers FullSkat Lite with the
-phone's account. Only short plain texts travel to the watch.
+phone's account. Only plain texts travel to the watch, long ones in pieces.
 
 ## Restrictions that shaped it
 
 | Watch / Vela | Consequence |
 |---|---|
 | Quick apps (JS on QuickJS, `.ux` templates, CSS subset) built with `aiot-toolkit`; no canvas worth using, no `requestAnimationFrame` | Pages use plain `div`/`text`/`list` only. Answers arrive as plain text: Markdown, formulas, code and drawings are flattened on the phone (`[drawing]`, `[code]`). |
-| 32 MB of RAM shared with the system | One small JSON message at a time; lists are virtualised `list`s; the phone trims everything (`LiteSession`: 20 dialogs, 8 messages, 1200 characters per answer, 400 of thinking). |
+| 32 MB of RAM shared with the system | One small JSON message at a time; lists are virtualised `list`s; the phone sends little at a time (`LiteSession`: 20 dialogs, 8 messages, 1200 characters of each, 6000 of an answer as it arrives; "Show more" brings the next 3000). In the emulator the memory in use grew by under 1 MB from a 6000-character answer to 8 long messages. |
 | `@system.record` is documented for Xiaomi Watch S5 only, not Redmi Watch 6 | The microphone is used the **headset way** (below). |
 | No `fetch` to the internet from a quick app | The phone is the bridge (`system.interconnect` on the watch). |
 | Sideloading needs Mi Fitness's debug menu or a third-party client | The phone app installs the rpk itself over Bluetooth. |
@@ -27,7 +27,8 @@ phone's account. Only short plain texts travel to the watch.
    [Getting the auth key](#getting-the-auth-key)). Force-stop Mi Fitness, pick the watch in FullSkat (bonded devices
    named like `Redmi Watch 6 XXXX`) and enter the key, or paste the whole log line or record that holds it.
 2. **Connect.** The phone opens RFCOMM to the watch and authenticates with the key. It then keeps the connection in
-   `LiteBridgeService`, a foreground service with a notification, and reconnects with back-off (5 s up to 60 s). Once
+   `LiteBridgeService`, a foreground service with a notification, and reconnects with back-off (5 s up to 60 s). The
+   service also starts when FullSkat is opened, after a reboot and after an update of the app. Once
    connected, it asks the system once to associate the watch as a companion device. That lets the service start again
    in the background when the watch comes near (`LiteCompanionService`).
 3. **Install.** The phone app carries the rpk (asset `watch/fullskat-lite.rpk`, built by CI from `vela/`) and uploads it.
@@ -208,15 +209,24 @@ watch (`FakeWatchTest`).
 
 ## Messages between FullSkat Lite and the phone (`vela/src/common/link.js` ↔ `LiteSession`)
 
-Each message is one small JSON object with a type `t`. Unknown types are ignored on both sides.
+Each message is one small JSON object with a type `t`. Unknown types are ignored on both sides. The watch's messages
+carry `v: 2`: it takes long texts in pieces. To a FullSkat Lite without it the phone sends whole texts, cut to 1200
+characters with "…".
+
+**Pieces.** `at` in `heard`, `delta` and `done` is where `x` goes: the watch keeps its first `at` characters and puts
+`x` after them, so a long answer costs only its new words (marks that disappear once they close move `at` back). `n` is
+the length of the whole text when the watch has only its beginning: it shows "Show more", which asks for `more`. A
+`delta` whose `at` is beyond what the watch has makes it send `open`, and the phone starts again at 0. Positions are
+UTF-16 units. When the next question is asked, the long messages above go back to their first 1200 characters.
 
 | Watch → phone | Meaning |
 |---|---|
-| `hello {v}` | A page opened: the phone answers `state` (and `settings`). |
+| `hello` | A page opened: the phone answers `state` (and `settings`). |
 | `list` | The phone answers `dialogs`. |
 | `open {d}` | The phone answers `messages` for dialog `d`, then `delta`/`done` if an answer is still arriving in it. |
 | `listen {d, via: "headset"}` | Start listening. `d` "" is a new dialog: the phone makes it once words were heard (a failed try leaves no blank one) and says `opened {d}` just before the final `heard`. |
 | `stop {d}` | Done speaking: what was heard becomes the question. |
+| `more {d, i, at}` | The next piece of message `i`, from character `at` on; the phone answers `more`. |
 | `cancel {d}` | Stop listening, or stop the answer that is arriving. |
 | `del {d}` | Delete a dialog. |
 | `type {d, i, n}` | Type block of code `n` (from 0) of message `i` on the computer, with the phone's ESP32 keyboard; the phone answers `typed`. |
@@ -227,12 +237,15 @@ Each message is one small JSON object with a type `t`. Unknown types are ignored
 |---|---|
 | `state {linked, name, reason}` | Linked or not (`reason`: `signedOut`). |
 | `dialogs {items: [{id, title, at}]}` | Newest first, at most 20. |
-| `messages {d, items: [{r: "u"\|"a", x, th?, err?, i?, k?}]}` | The last 8, plain text. With an ESP32 keyboard set up on the phone, answers with code carry their id `i` and the number of blocks `k`: one button each. |
+| `messages {d, items: [{r: "u"\|"a", x, n?, th?, err?, i?, k?}]}` | The last 8, plain text: the first 1200 characters of each, with the message's id `i` and whole length `n` when there is more. The newest one's next piece follows at once as `more`. With an ESP32 keyboard set up on the phone, answers with code carry their id `i` and the number of blocks `k`: one button each. |
+| `more {d, i, at, x, n}` | Characters of message `i` from `at` on, of `n` in all (`x` empty and `n` 0: it is gone). |
+| `ready` | The phone hears the watch's microphone now: "Listening…" and a short vibration. Before it the watch shows "Turning the microphone on…", and a tap cancels. |
+| `ended` | Recording is over (a pause, or `stop`): "Recognising…" until the final `heard`. |
 | `opened {d}` | The new dialog's id. |
 | `level {v}` | Voice level 0..1 while listening (at most 5 per second): the ring. Also 0 every 5 s while the sound is still opening, so the watch does not give up. |
-| `heard {d, x, final}` | Words so far, then the question (`final`; empty = nothing heard). |
-| `delta {d, x, th?}` | The answer so far (whole text, at most every 0.6 s). |
-| `done {d, x, th?, i?, k?}` | The final answer (`i`, `k` as in `messages`); the watch vibrates if `haptics`. |
+| `heard {d, at?, x, final}` | Words so far (what changed, at most 4 times a second; the watch shows the last 6 lines), then the whole question (`final`; empty = nothing heard). |
+| `delta {d, at, x, n?, th?}` | The answer so far (what changed, at most every 0.6 s, up to 6000 characters). `th` only when it changed. |
+| `done {d, at, x, n?, th?, i, k?}` | The final answer (`i`, `k`, `n` as in `messages`); the watch vibrates if `haptics`. |
 | `typed {d, x}` | The keyboard has the code and types it, or `x` says why not, in words. |
 | `error {d, code, wait?}` | `no_mic`, `offline`, `signed_out`, `busy`, `limit_rate`, `limit_daily`, `limit_quota`, `limit_busy` (with `wait` seconds), `server`, `voice`. |
 | `settings {model, models: [{id, name, group}], effort, efforts: [{id, name}], haptics}` | For the settings and picker pages. |
@@ -275,6 +288,10 @@ and the call recorder use its microphone. FullSkat does the same (`HeadsetMic`, 
    the watch's SCO input preferred), sends the voice level to the watch and recognises the sound with GigaAM-v4 on the phone
    (`GigaAmSpeech`), as the phone's dictation does. Without the model downloaded (Settings → Speech recognition) the
    watch gets a `voice` error whose text says where to download it.
+   The model takes seconds to load on a phone, so it is loaded as soon as FullSkat Lite starts or opens a chat. The
+   microphone does not wait for it: the level, the end of speech and `stop` work on the sound as it is recorded, and
+   what was said meanwhile is recognised once the model is there (`VoiceInput`). Details says how long it took:
+   `speech: model loaded in 6.1 s`, `speech: 4.2 s of sound took 0.9 s to recognise`.
 3. Partial words go to the watch as `heard`. `stop` (tap on the watch), or 2.5 s of quiet after words, gives the
    final text; so does the watch closing its sound after words were heard. The route is then released. The question
    goes through the phone's normal chat (`ChatTurns`), so it also appears on the phone and on a Wear watch.
@@ -297,15 +314,21 @@ recognition: <reason>; trying call audio` why the first way was left:
 | `mic: mic_closed` | "The watch closed its microphone" | The watch hung up the sound before a word was heard, both ways. |
 | `mic: mic_silent` | "The microphone gave only silence: open FullSkat on the phone once" | The recording was all zeros: Android gives silence to a background service without the microphone type (see `service:` lines), or the link carries no sound. |
 | `mic: mic_record` / `mic: mic_error` | "The microphone could not record" / "Microphone error" | An exception, named in the line. |
+| `mic: mic_background` | "Open FullSkat on the phone once: Android allows the microphone only after that" | The service was started without the app on screen (see Background). Said at once, without opening the sound. |
 | `mic: voice_no_permission` | "FullSkat has no microphone permission on the phone" | Allow the microphone for FullSkat on the phone. |
 
 `service: microphone type refused` or `service: no microphone permission` says the background service runs
 without the microphone; opening FullSkat on the phone once restarts it with it.
 
-**Background:** `LiteBridgeService` is a foreground service of types `connectedDevice|microphone`. Started while the app
-is on screen (from the setup screen), it keeps microphone access when the app is later closed. If the system restarts
-it from the background and the microphone type is refused, it keeps the link with `connectedDevice` alone. Questions
-then answer `no_mic` until FullSkat is opened once.
+**Background:** `LiteBridgeService` is a foreground service of types `connectedDevice|microphone`: the app need not be
+open. It starts whenever FullSkat comes on screen, and then keeps the microphone after the app is closed. It also starts
+after a reboot and an app update (`LiteStartReceiver`) and when the watch comes near (`LiteCompanionService`), but Android
+gives a service started in the background no microphone: it runs with `connectedDevice` alone, dialogs and answers work,
+its notification asks to open FullSkat once, and `listen` answers `mic_background` until then. While it answers a message,
+listens or passes on an answer, it holds a wake lock (`keepAwake`): a sleeping phone would otherwise stop halfway.
+
+Phones with their own battery rules (HyperOS, MIUI and others) may stop even a foreground service when the app is swiped
+away: there, allow FullSkat "Autostart" and set its battery saver to "No restrictions".
 
 ## Uncertain points
 
@@ -345,7 +368,15 @@ npm run build     # dist/com.fullskat.phone.debug.<version>.rpk (CI copies it in
   Redmi Watch 6 Lite's 410 × 502), `node tools/emulator/vvd.js start &`, and `tools/emulator/run.sh --sample`
   (builds the pages, installs them over adb and starts them linked with sample dialogs; without `--sample` it shows
   the link screen). `node tools/emulator/vvd.js shot out.png` takes a screenshot, `tap x y` taps, `swipe x y1 y2` drags. There is no phone,
-  so the main page shows `send 1006`, the firmware's own "not connected" refusal.
+  so the main page shows `send 1006`, the firmware's own "not connected" refusal. (Behind an HTTP proxy
+  `initEmulatorEnv` hangs: its downloader ignores the proxy.)
+* The watch app together with the phone app's own code, on the emulator: `tools/emulator/run.sh --phone` installs a
+  build that talks over HTTP to this computer instead of Bluetooth, and `LiteEmulatorTest` is the phone (its header has the
+  commands): it plays a recording as the watch's microphone, taps the screen, asks twice (the second time with a speech
+  model that takes 9 s to load, ended by a tap) and writes screenshots and a timeline of every message to
+  `phone/build/emulator`.
+* A chat jumps to its newest message with `scrollBy`: `scrollTo` did nothing in the emulator. New rows are laid out late,
+  so the jump is repeated for a second.
 * The SDK's only watch image is built for a round 466 × 466 watch: whatever the screen, it sizes a quick app's root
   to 466 × 466, so on a 432 × 514 screen pages lay out 466 wide (cut off on the right) and 466 high (the bottom
   48 px missing). `patch_image.py` copies the image to `vela-miwear-watch-5.0-432x514` (or `-410x502`) with that

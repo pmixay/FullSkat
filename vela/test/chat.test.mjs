@@ -1,7 +1,7 @@
 // Chat page logic driven by phone message sequences (see harness.mjs). Names: "chat: ..." .
 import { test, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { makeClock, loadPage } from './harness.mjs'
+import { makeClock, loadPage, util } from './harness.mjs'
 
 let clock
 beforeEach(() => {
@@ -16,8 +16,10 @@ function chat(id = 'd1', cache) {
   p.calls.sent.length = 0
   return p
 }
+/** Listening, and the phone hears the watch. */
 const listening = (p) => {
   p.vm.listen()
+  p.receive({ t: 'ready' })
   p.calls.sent.length = 0
 }
 
@@ -26,6 +28,7 @@ test('chat: happy path', () => {
   p.vm.listen()
   assert.equal(p.vm.state, 'listening')
   assert.deepEqual(p.calls.sent, [{ t: 'listen', d: 'd1', via: 'headset' }])
+  p.receive({ t: 'ready' })
   p.receive({ t: 'level', v: 0.3 })
   assert.ok(p.vm.halo > 8)
   p.receive({ t: 'heard', d: 'd1', x: 'hel', final: false })
@@ -45,7 +48,7 @@ test('chat: happy path', () => {
   assert.equal(p.vm.state, 'idle')
   assert.deepEqual(p.vm.messages.map((m) => m.x), ['hello', 'Hi there!'])
   assert.equal(p.vm.messages[1].p, false)
-  assert.equal(p.calls.vibrate, 2) // listen + done
+  assert.equal(p.calls.vibrate, 3) // listen, the cue to speak, done
 })
 
 test('chat: new dialog: opened sets the id used by stop and later messages', () => {
@@ -53,6 +56,7 @@ test('chat: new dialog: opened sets the id used by stop and later messages', () 
   assert.equal(p.calls.sent.length, 0) // no open for an empty id
   p.vm.listen()
   assert.deepEqual(p.calls.sent[0], { t: 'listen', d: '', via: 'headset' })
+  p.receive({ t: 'ready' })
   p.receive({ t: 'opened', d: 'new1' })
   assert.equal(p.vm.id, 'new1')
   p.vm.finish()
@@ -60,6 +64,40 @@ test('chat: new dialog: opened sets the id used by stop and later messages', () 
   p.receive({ t: 'heard', d: 'new1', x: 'q', final: true })
   p.receive({ t: 'done', d: 'new1', x: 'a' })
   assert.deepEqual(p.vm.messages.map((m) => m.x), ['q', 'a'])
+})
+
+test('chat: the cue to speak comes when the phone hears the watch, once', () => {
+  const p = chat()
+  p.vm.listen()
+  p.receive({ t: 'level', v: 0 }) // the phone is alive, but still opening the microphone
+  assert.equal(p.vm.open, false)
+  assert.equal(p.calls.vibrate, 1)
+  p.receive({ t: 'ready' })
+  p.receive({ t: 'level', v: 0.4 })
+  assert.equal(p.vm.open, true)
+  assert.equal(p.calls.vibrate, 2)
+})
+
+test('chat: a tap before the microphone is open cancels at once: nothing was recorded', () => {
+  const p = chat()
+  p.vm.listen()
+  p.vm.finish()
+  assert.equal(p.vm.state, 'idle')
+  assert.deepEqual(p.calls.sent.at(-1), { t: 'cancel', d: 'd1' })
+  p.vm.listen() // and the next question starts afresh
+  assert.equal(p.vm.state, 'listening')
+  assert.equal(p.vm.open, false)
+})
+
+test('chat: the phone stopped recording: a slow recognition does not end in the offline error', () => {
+  const p = chat()
+  listening(p)
+  p.receive({ t: 'ended' })
+  assert.equal(p.vm.state, 'finishing')
+  clock.tick(20_000) // the model still loads: no level comes any more
+  assert.equal(p.vm.state, 'finishing')
+  p.receive({ t: 'heard', d: 'd1', x: 'late words', final: true })
+  assert.equal(p.vm.state, 'thinking')
 })
 
 test('chat: errors while listening return to a usable screen', () => {
@@ -406,7 +444,7 @@ test('chat: toggleThinking flips one item and an answer update keeps it open', (
   assert.equal(p.vm.messages[1].open, false)
 })
 
-test('chat: scrolling: the answer follows to the end, and once more after the layout', () => {
+test('chat: scrolling: the answer follows to the end, and again until it is laid out', () => {
   const p = chat()
   listening(p)
   p.receive({ t: 'heard', d: 'd1', x: 'q', final: true })
@@ -415,7 +453,22 @@ test('chat: scrolling: the answer follows to the end, and once more after the la
   assert.equal(p.calls.scrolls.length - before, 5)
   assert.deepEqual(p.calls.scrolls[0], { top: 100000, behavior: 'instant' })
   clock.tick(60)
-  assert.equal(p.calls.scrolls.length - before, 6) // the deferred one, once for the burst
+  assert.equal(p.calls.scrolls.length - before, 6) // the first deferred one, once for the burst
+  clock.tick(1000) // a new message can take most of a second to be laid out on the watch
+  assert.equal(p.calls.scrolls.length - before, 9)
+  clock.tick(5000)
+  assert.equal(p.calls.scrolls.length - before, 9)
+})
+
+test('chat: scrolling: a drag right after a message is not pulled back', () => {
+  const p = chat()
+  listening(p)
+  p.receive({ t: 'heard', d: 'd1', x: 'q', final: true })
+  clock.tick(60)
+  p.vm.hold()
+  const before = p.calls.scrolls.length
+  clock.tick(2000)
+  assert.equal(p.calls.scrolls.length, before)
 })
 
 test('chat: scrolling: a drag stops the answer pulling the chat to the end, until the next question', () => {
@@ -535,4 +588,107 @@ test('chat: code: an answer gets its buttons when it is complete, and keeps them
   p.vm.toggleThinking(1)
   assert.equal(p.vm.messages[1].i, 'a1')
   assert.deepEqual(p.vm.messages[1].codes, [''])
+})
+
+// --- long messages -------------------------------------------------------------------------------------------------
+
+test('chat: long answer: each delta says only what changed, from `at` on', () => {
+  const p = chat()
+  listening(p)
+  p.receive({ t: 'heard', d: 'd1', x: 'q', final: true })
+  p.receive({ t: 'delta', d: 'd1', at: 0, x: 'one **tw', th: 'hmm' })
+  p.receive({ t: 'delta', d: 'd1', at: 4, x: 'two three' }) // the bold closed: its stars went
+  assert.equal(p.vm.messages[1].x, 'one two three')
+  assert.equal(p.vm.messages[1].th, 'hmm') // not repeated: unchanged
+  p.receive({ t: 'done', d: 'd1', at: 13, x: ' four', i: 'a1', n: 9000 })
+  assert.equal(p.vm.messages[1].x, 'one two three four')
+  assert.equal(p.vm.messages[1].n, 9000) // there is more on the phone
+  assert.equal(p.vm.state, 'idle')
+  // the next answer starts from nothing, not from this one
+  p.vm.listen()
+  p.receive({ t: 'heard', d: 'd1', x: 'q2', final: true })
+  p.receive({ t: 'delta', d: 'd1', at: 0, x: 'new' })
+  assert.deepEqual(p.vm.messages.map((m) => m.x), ['q', 'one two three four', 'q2', 'new'])
+})
+
+test('chat: long answer: after a missed part the phone is asked to start over', () => {
+  const p = chat()
+  listening(p)
+  p.receive({ t: 'heard', d: 'd1', x: 'q', final: true })
+  p.calls.sent.length = 0
+  p.receive({ t: 'delta', d: 'd1', at: 50, x: 'tail' })
+  assert.deepEqual(p.calls.sent, [{ t: 'open', d: 'd1' }])
+  assert.deepEqual(p.vm.messages.map((m) => m.x), ['q'])
+  p.receive({ t: 'delta', d: 'd1', at: 0, x: 'all of it' })
+  assert.equal(p.vm.messages[1].x, 'all of it')
+})
+
+test('chat: long message: "Show more" brings the next piece, without jumping to the end', () => {
+  const p = chat()
+  p.receive({ t: 'messages', d: 'd1', items: [{ r: 'u', x: 'q' }, { r: 'a', x: 'first', i: 'a1', n: 17 }] })
+  clock.tick(3000)
+  p.vm.more(1)
+  p.vm.more(1) // once is enough
+  assert.deepEqual(p.calls.sent, [{ t: 'more', d: 'd1', i: 'a1', at: 5 }])
+  const scrolls = p.calls.scrolls.length
+  p.receive({ t: 'more', d: 'd1', i: 'a1', at: 5, x: ' second', n: 17 })
+  assert.equal(p.vm.messages[1].x, 'first second')
+  p.receive({ t: 'more', d: 'd1', i: 'a1', at: 5, x: ' second', n: 17 }) // twice: nothing happens
+  p.vm.more(1)
+  assert.equal(p.calls.sent.at(-1).at, 12)
+  p.receive({ t: 'more', d: 'd1', i: 'a1', at: 12, x: ' done', n: 17 })
+  assert.equal(p.vm.messages[1].x, 'first second done')
+  assert.ok(p.vm.messages[1].n <= p.vm.messages[1].x.length) // no button any more
+  clock.tick(3000)
+  assert.equal(p.calls.scrolls.length, scrolls)
+})
+
+test('chat: long message: one that is gone on the phone loses its button', () => {
+  const p = chat()
+  p.receive({ t: 'messages', d: 'd1', items: [{ r: 'a', x: 'first', i: 'a1', n: 17 }] })
+  p.vm.more(0)
+  p.receive({ t: 'more', d: 'd1', i: 'a1', at: 5, x: '', n: 0 })
+  assert.equal(p.vm.messages[0].n, 0)
+  assert.equal(p.vm.messages[0].asked, false)
+})
+
+test('chat: long message: the next question shortens it again', () => {
+  const p = chat()
+  const long = 'word '.repeat(1000).trim()
+  p.receive({ t: 'messages', d: 'd1', items: [{ r: 'a', x: long, i: 'a1' }] })
+  listening(p)
+  p.receive({ t: 'heard', d: 'd1', x: 'q', final: true })
+  const m = p.vm.messages[0]
+  assert.ok(m.x.length <= 1200 && long.startsWith(m.x))
+  assert.equal(m.n, long.length)
+  p.vm.more(0)
+  assert.deepEqual(p.calls.sent.at(-1), { t: 'more', d: 'd1', i: 'a1', at: m.x.length })
+})
+
+test('blocks: a long text in short ones, the same text, and the first ones do not change while it grows', () => {
+  const text = Array.from({ length: 60 }, (_, i) => `Line ${i} ` + 'слово '.repeat(i % 25)).join('\n')
+  const all = util.blocks(text)
+  assert.ok(all.every((b) => b.length <= 600))
+  assert.equal(all.join('\n'), text)
+  const before = util.blocks(text.slice(0, 2500))
+  assert.deepEqual(all.slice(0, before.length - 1), before.slice(0, -1))
+  assert.deepEqual(util.blocks('a'.repeat(300) + '\n\n' + 'b'.repeat(400)), ['a'.repeat(300), '\n' + 'b'.repeat(400)])
+  assert.deepEqual(util.blocks('short'), ['short'])
+  assert.deepEqual(util.blocks(''), [''])
+  assert.equal(util.blocks('🙂'.repeat(700)).join(''), '🙂'.repeat(700))
+  assert.ok(util.blocks('🙂'.repeat(700)).every((b) => !/^[\udc00-\udfff]/.test(b)))
+})
+
+test('chat: long dictation: the newest words stay in sight, only the changed ones travel', () => {
+  const p = chat()
+  listening(p)
+  p.receive({ t: 'heard', d: 'd1', at: 0, x: 'Расскажи пожалуйста подробно как пригото', final: false })
+  p.receive({ t: 'heard', d: 'd1', at: 33, x: 'приготовить настоящий украинский борщ со свёклой и говядиной сколько варить', final: false })
+  assert.ok(p.vm.partial.startsWith('Расскажи пожалуйста подробно как приготовить настоящий'))
+  assert.equal(p.vm.words, 'приготовить\nнастоящий\nукраинский борщ\nсо свёклой и\nговядиной\nсколько варить')
+  p.receive({ t: 'heard', d: 'd1', x: 'whole text', final: false }) // an older phone app sends all of it
+  assert.equal(p.vm.words, 'whole text')
+  p.receive({ t: 'heard', d: 'd1', x: 'q', final: true })
+  listening(p)
+  assert.equal(p.vm.words, '') // the next question starts empty
 })

@@ -26,6 +26,8 @@ class GigaAmSpeech(
     private val store: GigaAmStore,
     private val scope: CoroutineScope,
     private val idleMs: Long = 5 * 60_000L,
+    /** How long loading and recognising took: the only way to see on a phone why words come late. */
+    private val log: (String) -> Unit = {},
 ) : SpeechEngine {
     private val lock = Any()
     @Volatile private var model: GigaAmModel? = null
@@ -52,7 +54,13 @@ class GigaAmSpeech(
 
     private fun acquire(): GigaAmModel = synchronized(lock) {
         idle?.cancel()
-        val m = model ?: GigaAmModel.load(store.installedDir() ?: throw NoModel()).also { model = it }
+        val m = model ?: run {
+            val started = System.nanoTime()
+            GigaAmModel.load(store.installedDir() ?: throw NoModel()).also {
+                model = it
+                log("speech: model loaded in ${seconds(System.nanoTime() - started)} s")
+            }
+        }
         users++
         m
     }
@@ -94,9 +102,14 @@ class GigaAmSpeech(
         try {
             send(ListenEvent.Ready)
             var last = ""
+            var bytes = 0L
+            var busy = 0L
             val capture = launch {
                 audio.collect { pcm ->
+                    val started = System.nanoTime()
                     stream.accept(toFloats(pcm))
+                    busy += System.nanoTime() - started
+                    bytes += pcm.size
                     val text = SpeechText.normalize(stream.text)
                     if (text != last) {
                         last = text
@@ -111,6 +124,7 @@ class GigaAmSpeech(
             capture.join()
             stopper.cancel()
             stream.finish()
+            log("speech: ${seconds(bytes * 1_000_000_000 / (16_000 * 2))} s of sound took ${seconds(busy)} s to recognise")
             send(ListenEvent.Final(SpeechText.normalize(stream.text)))
         } finally {
             stream.close()
@@ -125,6 +139,8 @@ class GigaAmSpeech(
 
         /** [ListenEvent.Error.code] when the model is not on the phone. */
         const val NO_MODEL = "no_model"
+
+        private fun seconds(nanos: Long) = String.format(java.util.Locale.US, "%.1f", nanos / 1e9)
 
         fun toFloats(pcm: ByteArray): FloatArray {
             val out = FloatArray(pcm.size / 2)

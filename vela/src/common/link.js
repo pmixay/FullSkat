@@ -8,6 +8,9 @@ let connection = null
 let handler = null
 const queue = [] // refused messages: { data, at }
 
+// Every message says it. 2: long texts arrive in pieces (`at`, `n`, `more`); without it the phone cuts them short.
+const VERSION = 2
+
 // A refusal in the first seconds is normal (the connection to the phone is still coming up; 1006 = not connected),
 // so the screen only reports a one-way link when sends have kept failing this long without one getting through.
 const PROBLEM_AFTER_MS = 10000
@@ -125,7 +128,7 @@ export function send(message) {
   if (message && message.t === 'cancel') {
     for (let i = queue.length - 1; i >= 0; i--) if (/"t":"(listen|stop)"/.test(queue[i].data)) queue.splice(i, 1)
   }
-  const data = JSON.stringify(message)
+  const data = JSON.stringify(Object.assign({ v: VERSION }, message))
   // The same message still waiting (a page asked again): only the new one stays.
   for (let i = queue.length - 1; i >= 0; i--) if (queue[i].data === data) queue.splice(i, 1)
   attempt(data)

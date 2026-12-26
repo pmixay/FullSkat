@@ -12,6 +12,7 @@
     <string name="tile_last_prefix">Last: %1$s</string>
 
     <string name="listening">Listening…</string>
+    <string name="recognising">Recognising…</string>
     <string name="tap_to_send">tap to send</string>
     <string name="thinking">Thinking…</string>
     <string name="stop">Stop</string>

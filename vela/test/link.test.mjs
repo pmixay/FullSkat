@@ -22,7 +22,7 @@ function setup() {
 test('link: first sends refused with 1006, phone message arrives, queue is resent, no problem line ever shown', () => {
   const { ic, link, events } = setup()
   ic.mode = 'fail'
-  link.send({ t: 'hello', v: 1 })
+  link.send({ t: 'hello' })
   link.send({ t: 'list' })
   assert.equal(link.problemLine(), '') // first refusal is not yet a problem
   clock.tick(3000)
@@ -37,7 +37,7 @@ test('link: first sends refused with 1006, phone message arrives, queue is resen
 test('link: refused sends are retried on a timer even if nothing arrives and onopen never fires', () => {
   const { ic, link } = setup()
   ic.mode = 'fail'
-  link.send({ t: 'hello', v: 1 })
+  link.send({ t: 'hello' })
   clock.tick(4000)
   ic.mode = 'ok'
   clock.tick(2500)
@@ -49,7 +49,7 @@ test('link: refused sends are retried on a timer even if nothing arrives and ono
 test('link: a link that stays one-way for 10 s is reported (send 1006) and the page is told', () => {
   const { ic, link, events } = setup()
   ic.mode = 'fail'
-  link.send({ t: 'hello', v: 1 })
+  link.send({ t: 'hello' })
   clock.tick(9000)
   assert.equal(link.problemLine(), '')
   events.length = 0
@@ -64,7 +64,7 @@ test('link: a link that stays one-way for 10 s is reported (send 1006) and the p
 test('link: a genuinely one-way link (phone messages arrive, sends keep failing) keeps the diagnostic', () => {
   const { ic, link } = setup()
   ic.mode = 'fail'
-  link.send({ t: 'hello', v: 1 })
+  link.send({ t: 'hello' })
   for (let i = 0; i < 6; i++) {
     clock.tick(2500)
     ic.receive({ t: 'state', linked: true })
@@ -172,7 +172,7 @@ test('index: state linked / unlinked / signedOut / closed / open', () => {
   assert.equal(p.vm.problem, 'link.noPhone')
   p.calls.sent.length = 0
   p.receive({ t: 'open' })
-  assert.deepEqual(p.calls.sent, [{ t: 'hello', v: 1 }])
+  assert.deepEqual(p.calls.sent, [{ t: 'hello' }])
   p.receive({ t: 'state', linked: false }) // unlinked from the phone
   assert.equal(p.vm.linked, false)
   assert.equal(p.def.cache.linked, false)
@@ -270,4 +270,10 @@ test('pick: groups, marks the current one, choose sends set and goes back', () =
   e.receive({ t: 'settings', effort: 'low', efforts: [{ id: 'low', name: 'Low' }] })
   e.vm.choose(e.vm.options[0])
   assert.deepEqual(e.calls.sent.at(-1), { t: 'set', k: 'effort', v: 'low' })
+})
+
+test('link: every message says which version of the messages the watch speaks', () => {
+  const { ic, link } = setup()
+  link.send({ t: 'open', d: 'd1' })
+  assert.deepEqual(ic.sent, [{ v: 2, t: 'open', d: 'd1' }])
 })
