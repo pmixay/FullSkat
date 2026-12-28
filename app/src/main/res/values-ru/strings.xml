@@ -11,6 +11,7 @@
     <string name="tile_last_prefix">Последнее: %1$s</string>
 
     <string name="listening">Слушаю…</string>
+    <string name="recognising">Распознаю…</string>
     <string name="tap_to_send">нажмите, чтобы отправить</string>
     <string name="thinking">Думаю…</string>
     <string name="stop">Стоп</string>
@@ -102,4 +103,6 @@
     <string name="settings_unlink">Отвязать часы</string>
     <string name="settings_unlink_q">Отвязать эти часы? Диалоги останутся на телефоне и сервере.</string>
     <string name="not_sent">Не отправлено</string>
+    <string name="code_sending">Отправляю…</string>
+    <string name="code_typing">Печатаю на компьютере</string>
 </resources>

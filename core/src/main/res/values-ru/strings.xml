@@ -1,4 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="figure_drawing">Рисую…</string>
+    <string name="code_type">Напечатать</string>
+    <string name="code_type_desc">Напечатать этот код на компьютере</string>
+    <string name="kb_err_not_set_up">Плата-клавиатура не подключена: на телефоне Настройки → Клавиатура (ESP32)</string>
+    <string name="kb_err_permission">Разрешите FullSkat на телефоне доступ к устройствам поблизости</string>
+    <string name="kb_err_bluetooth">Включите Bluetooth на телефоне</string>
+    <string name="kb_err_not_found">Плата не отвечает. Она включена и рядом с телефоном?</string>
+    <string name="kb_err_pairing">Плата не приняла этот телефон. Нажмите на ней BOOT и за минуту подключите её заново в настройках.</string>
+    <string name="kb_err_computer">Плата не видит компьютер. Вставьте в него её порт USB (не UART) и разбудите компьютер.</string>
+    <string name="kb_err_lost">Связь с платой пропала, печать остановлена</string>
+    <string name="kb_err_stopped">Остановлено</string>
+    <string name="kb_err_busy">Уже печатается другой блок</string>
+    <string name="kb_err_nothing">Печатать нечего</string>
+    <string name="kb_err_firmware">Обновите прошивку платы</string>
+    <string name="kb_err_no_phone">Телефон не отвечает</string>
 </resources>

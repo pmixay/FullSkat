@@ -24,6 +24,9 @@ android {
         compose = true
     }
 
+    // Test helpers the apps' tests use too.
+    sourceSets { getByName("test") { kotlin.directories += "src/sharedTest/java" } }
+
     testOptions {
         unitTests {
             isIncludeAndroidResources = true

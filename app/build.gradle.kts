@@ -105,6 +105,8 @@ android {
         // once per installed build into internal storage and loads it from there, so it is inflated only on that first start.
     }
 
+    sourceSets { getByName("test") { kotlin.directories += "../core/src/sharedTest/java" } }
+
     testOptions {
         unitTests {
             isIncludeAndroidResources = true

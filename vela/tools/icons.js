@@ -6,6 +6,7 @@ const path = require('path')
 const { chromium } = require('playwright')
 
 const res = 'app/src/main/res/drawable'
+const coreRes = 'core/src/main/res/drawable'
 const out = 'vela/src/common'
 // name, drawable, size in px, colour (the main app's Ember tokens)
 const icons = [
@@ -17,10 +18,12 @@ const icons = [
   ['check', 'ic_check', 96, '#FFB35C'],
   ['check-dark', 'ic_check', 48, '#1A1200'],
   ['chevron', 'ic_chevron_down', 32, '#8A857C'],
+  ['keyboard', 'ic_keyboard', 36, '#FFB35C'],
 ]
 
 function svgOf(file, color) {
-  const xml = fs.readFileSync(path.join(res, file + '.xml'), 'utf8')
+  const own = path.join(res, file + '.xml')
+  const xml = fs.readFileSync(fs.existsSync(own) ? own : path.join(coreRes, file + '.xml'), 'utf8')
   const box = /viewportWidth="([\d.]+)"[^>]*viewportHeight="([\d.]+)"/.exec(xml)
   const paths = [...xml.matchAll(/<path[^>]*?(?:android:fillColor="([^"]*)")?[^>]*?android:pathData="([^"]+)"/gs)]
   const body = paths

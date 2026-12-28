@@ -38,11 +38,22 @@ class PhoneContainer(context: Context) {
     val speechModel by lazy {
         GigaAmStore(File(appContext.noBackupFilesDir, "gigaam"), BuildConfig.GIGAAM_URL, BuildConfig.GIGAAM_TAG, core.scope)
     }
-    val speech by lazy { GigaAmSpeech(speechModel, core.scope) }
+    val speech by lazy { GigaAmSpeech(speechModel, core.scope, log = { xiaomi.log(it) }) }
     /** Reads a Xiaomi watch's auth key from Mi Fitness's logs over this phone's own wireless debugging. */
     val miLog by lazy { com.fullskat.phone.xiaomi.MiFitnessLog(appContext, deviceName, core.scope) }
     /** This phone's own photo settings (Save photos to gallery). */
     val photoPrefs by lazy { com.fullskat.phone.camera.PhotoPrefs(appContext) }
+
+    /** Types code on a computer through the ESP32 board (firmware/esp32-keyboard). */
+    val keyboard by lazy {
+        com.fullskat.phone.keyboard.CodeKeyboard(
+            com.fullskat.phone.keyboard.KeyboardStore(appContext),
+            com.fullskat.phone.keyboard.BleBoardRadio(appContext),
+            core.scope,
+        )
+    }
+
+    val keyboardSharer by lazy { com.fullskat.phone.wear.KeyboardSharer(appContext, keyboard, core.scope) }
 
     private val _signedOut = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
@@ -85,6 +96,8 @@ class PhoneContainer(context: Context) {
 
     internal fun onForeground() {
         core.events.start()
+        keyboardSharer.start()
+        com.fullskat.phone.xiaomi.LiteBridgeService.resume(appContext)
         core.scope.launch { core.account.refresh() } // model offer, usage, name: whatever changed meanwhile
     }
 

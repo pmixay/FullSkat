@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -71,6 +72,7 @@ import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
+import com.fullskat.watch.FullSkatApp
 import com.fullskat.watch.R
 import com.fullskat.core.db.MessageEntity
 import com.fullskat.core.net.MessageStatus
@@ -80,6 +82,7 @@ import com.fullskat.watch.ui.AppViewModel
 import com.fullskat.watch.ui.components.ErrorChip
 import com.fullskat.watch.ui.components.UsageLimitCard
 import com.fullskat.watch.ui.components.errorText
+import com.fullskat.core.ui.rich.LocalCodeTyper
 import com.fullskat.core.ui.rich.RichText
 import com.fullskat.watch.ui.theme.Tokens
 import kotlinx.coroutines.delay
@@ -142,6 +145,12 @@ fun ChatScreen(vm: AppViewModel, dialogId: String, autoListen: Boolean) {
         if (itemCount > 0 && !showJump) listState.scrollToItem(itemCount - 1)
     }
 
+    // Code can be typed on the computer when the phone has a keyboard board.
+    val keyboard = remember(context) { FullSkatApp.container(context).phoneKeyboard }
+    val canType by keyboard.available.collectAsStateWithLifecycle(initialValue = false)
+    val typing = remember(keyboard) { CodeTyping(scope, keyboard) }
+    val typer: ((String, String) -> Unit)? = remember(canType, typing) { if (canType) typing::type else null }
+
     ScreenScaffold(scrollState = listState) { contentPadding ->
         val bottomInset = 36.dp // room for the half-circle button on the bottom edge
         val padding = PaddingValues(
@@ -162,11 +171,13 @@ fun ChatScreen(vm: AppViewModel, dialogId: String, autoListen: Boolean) {
             items(messages.size, key = { messages[it].id }) { index ->
                 val m = messages[index]
                 val streaming = m.pending && index == messages.lastIndex && answering != null
-                MessageRow(
-                    m,
-                    if (streaming) answering.text else m.content,
-                    if (streaming) answering.thinking else m.thinking,
-                )
+                CompositionLocalProvider(LocalCodeTyper provides typer) {
+                    MessageRow(
+                        m,
+                        if (streaming) answering.text else m.content,
+                        if (streaming) answering.thinking else m.thinking,
+                    )
+                }
             }
             if (turn is TurnState.Thinking) {
                 item {
@@ -214,6 +225,11 @@ fun ChatScreen(vm: AppViewModel, dialogId: String, autoListen: Boolean) {
                 }
             }
         }
+        typing.note?.let { note ->
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                CodeTypingNote(note, Modifier.padding(bottom = 36.dp).clickable { typing.dismiss() })
+            }
+        }
         val failed = turn as? TurnState.Failed
         if (failed != null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
@@ -229,7 +245,8 @@ fun ChatScreen(vm: AppViewModel, dialogId: String, autoListen: Boolean) {
             ListeningOverlay(
                 partial = listening?.partial.orEmpty(),
                 level = listening?.level ?: 0f,
-                finishing = turn is TurnState.Transcribing,
+                loading = turn is TurnState.Transcribing,
+                finishing = listening?.finishing == true,
                 onTap = { vm.finishListening() },
             )
         }
@@ -390,7 +407,7 @@ private fun ThinkingBlock(thinking: String, live: Boolean) {
  * of the round display, and a tap-anywhere-to-send affordance.
  */
 @Composable
-private fun ListeningOverlay(partial: String, level: Float, finishing: Boolean, onTap: () -> Unit) {
+private fun ListeningOverlay(partial: String, level: Float, loading: Boolean, finishing: Boolean, onTap: () -> Unit) {
     val animatedLevel by animateFloatAsState(targetValue = level.coerceIn(0f, 0.6f) / 0.6f, animationSpec = tween(90), label = "level")
     val accent = Tokens.accent
     Box(
@@ -424,7 +441,7 @@ private fun ListeningOverlay(partial: String, level: Float, finishing: Boolean, 
         ) {
             Box(Modifier.fillMaxWidth().heightIn(min = 124.dp), contentAlignment = Alignment.Center) {
                 Text(
-                    text = partial.ifBlank { stringResource(R.string.listening) },
+                    text = partial.ifBlank { stringResource(if (finishing) R.string.recognising else R.string.listening) },
                     color = if (partial.isBlank()) Tokens.userText else Tokens.onUserBubble,
                     fontSize = 19.sp,
                     lineHeight = 24.sp,
@@ -448,7 +465,11 @@ private fun ListeningOverlay(partial: String, level: Float, finishing: Boolean, 
             )
         }
         Text(
-            text = if (finishing) "…" else stringResource(R.string.tap_to_send),
+            text = when {
+                loading || (finishing && partial.isBlank()) -> "…"
+                !finishing -> stringResource(R.string.tap_to_send)
+                else -> stringResource(R.string.recognising)
+            },
             color = accent,
             fontSize = 11.sp,
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 22.dp),

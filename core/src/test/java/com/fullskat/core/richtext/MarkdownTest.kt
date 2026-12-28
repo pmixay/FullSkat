@@ -123,4 +123,9 @@ class MarkdownTest {
             blocks(s)
         }
     }
+
+    @Test fun `code blocks that can be typed`() {
+        val md = "a\n```python\nx = 1\n```\n```figure\n{}\n```\n1. step\n   ```bash\n   ls\n   ```\n> ```\n> q\n> ```\n```\n\n```\n```js\nunfinished"
+        assertEquals(listOf("python" to "x = 1", "bash" to "ls", "" to "q"), Markdown.codeBlocks(md).map { it.language to it.code })
+    }
 }

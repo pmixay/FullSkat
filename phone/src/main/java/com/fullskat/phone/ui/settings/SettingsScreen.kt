@@ -74,6 +74,7 @@ fun SettingsScreen(
     onInstallWatch: () -> Unit,
     onCodexAccounts: () -> Unit = {},
     onGateway: () -> Unit = {},
+    onKeyboard: () -> Unit = {},
 ) {
     val session by vm.session.collectAsStateWithLifecycle()
     var choosingEffort by remember { mutableStateOf(false) }
@@ -177,6 +178,18 @@ fun SettingsScreen(
                     trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Ember.label) },
                     colors = listColors(),
                     modifier = Modifier.clickable(onClick = onDevices),
+                )
+            }
+
+            item {
+                val board by vm.keyboardBoard.collectAsStateWithLifecycle()
+                ListItem(
+                    leadingContent = { RowIcon(painterResource(com.fullskat.core.R.drawable.ic_keyboard)) },
+                    headlineContent = { Text(stringResource(R.string.kb_title)) },
+                    supportingContent = { Text(board?.name ?: stringResource(R.string.kb_row_desc)) },
+                    trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Ember.label) },
+                    colors = listColors(),
+                    modifier = Modifier.clickable(onClick = onKeyboard),
                 )
             }
 

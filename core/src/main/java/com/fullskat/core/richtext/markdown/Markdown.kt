@@ -40,6 +40,21 @@ object Markdown {
         return parseBlocks(lines, 0)
     }
 
+    /** The finished blocks of code in an answer, in order: those that get a Type button. Drawings are not code. */
+    fun codeBlocks(source: String): List<CodeBlock> {
+        val found = ArrayList<CodeBlock>()
+        fun visit(blocks: List<Block>) {
+            for (b in blocks) when (b) {
+                is CodeBlock -> if (b.closed && b.code.isNotBlank() && !b.language.equals("figure", ignoreCase = true)) found += b
+                is ListItem -> visit(b.blocks)
+                is Quote -> visit(b.blocks)
+                else -> Unit
+            }
+        }
+        visit(parse(source))
+        return found
+    }
+
     private const val MAX_BLOCK_DEPTH = 8
     private const val MAX_INLINE_DEPTH = 10
 

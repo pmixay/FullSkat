@@ -4,7 +4,7 @@ import android.content.Context
 import android.os.VibrationEffect
 import android.os.VibratorManager
 import android.util.Log
-import com.fullskat.core.audio.AudioCapture
+import com.fullskat.core.audio.AudioFrame
 import com.fullskat.core.audio.EndpointDetector
 import com.fullskat.core.audio.untilEndpoint
 import com.fullskat.core.FullSkatCore
@@ -20,11 +20,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -55,7 +57,9 @@ enum class ErrorKind {
 
 sealed interface TurnState {
     data object Idle : TurnState
-    data class Listening(val partial: String, val level: Float, val speaking: Boolean) : TurnState
+    /** [finishing]: recording is over (a tap, or a pause), the words not shown yet are still being recognised. */
+    data class Listening(val partial: String, val level: Float, val speaking: Boolean, val finishing: Boolean = false) : TurnState
+    /** The watch's own speech model is loading, before the microphone opens. */
     data object Transcribing : TurnState
     data object Thinking : TurnState
     data class Answering(val text: String, val thinking: String = "") : TurnState
@@ -74,7 +78,8 @@ class AssistantTurn(
     private val core: FullSkatCore,
     private val settings: SettingsRepository,
     private val speechEngine: suspend () -> SpeechEngine,
-    private val audio: AudioCapture,
+    /** Opens the microphone. */
+    private val microphone: () -> Flow<AudioFrame>,
 ) {
     private val _state = MutableStateFlow<TurnState>(TurnState.Idle)
     val state: StateFlow<TurnState> = _state.asStateFlow()
@@ -94,7 +99,14 @@ class AssistantTurn(
 
     /** User tapped the mic while listening: finish the utterance now. */
     fun finishListening() {
-        if (_state.value is TurnState.Listening) stopSignal?.tryEmit(Unit)
+        if (_state.value !is TurnState.Listening) return
+        stopSignal?.tryEmit(Unit)
+        finishing()
+    }
+
+    /** Said at once: the last words can take the phone seconds, and the screen must not look as if nothing happened. */
+    private fun finishing() = _state.update { s ->
+        if (s is TurnState.Listening) s.copy(level = 0f, speaking = false, finishing = true) else s
     }
 
     fun cancel() {
@@ -157,9 +169,9 @@ class AssistantTurn(
         val detector = EndpointDetector()
         // Level meter + endpoint detection ride on the audio stream itself: it ends (and releases the
         // microphone) as soon as the detector decides or the user taps, and the recognizer then flushes.
-        val pcm = audio.frames().untilEndpoint(detector, stopRequested = { stopSignal.replayCache.isNotEmpty() }) { f ->
-            _state.update { s -> if (s is TurnState.Listening) s.copy(level = f.rms, speaking = detector.speaking) else s }
-        }
+        val pcm = microphone().untilEndpoint(detector, stopRequested = { stopSignal.replayCache.isNotEmpty() }) { f ->
+            _state.update { s -> if (s is TurnState.Listening && !s.finishing) s.copy(level = f.rms, speaking = detector.speaking) else s }
+        }.onCompletion { e -> if (e == null) finishing() }
         var finalText: String? = null
         var error: ListenEvent.Error? = null
         var hapticsOn = settings.current().haptics
@@ -172,7 +184,7 @@ class AssistantTurn(
                 }
                 is ListenEvent.Final -> {
                     finalText = ev.text
-                    _state.value = TurnState.Transcribing
+                    _state.update { s -> if (s is TurnState.Listening) s.copy(partial = ev.text, level = 0f, finishing = true) else s }
                 }
                 is ListenEvent.Error -> error = ev
             }

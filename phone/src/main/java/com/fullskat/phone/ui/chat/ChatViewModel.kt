@@ -81,6 +81,17 @@ class ChatViewModel(private val app: PhoneContainer, val dialogId: String) : Vie
         }
     }
 
+    /** The camera's "send at once" mode: remembered on this phone. */
+    val instantSend: StateFlow<Boolean> = app.photoPrefs.instantSend
+
+    fun setInstantSend(on: Boolean) = app.photoPrefs.setInstantSend(on)
+
+    /** A photo taken in that mode: sent with the typed text. False when it could not go now; it stays attached then. */
+    fun sendCameraShot(uri: Uri): Boolean {
+        addCameraShot(uri)
+        return send()
+    }
+
     fun removeImage(uri: Uri) {
         images.remove(uri)
     }
@@ -112,6 +123,9 @@ class ChatViewModel(private val app: PhoneContainer, val dialogId: String) : Vie
         if (app.turns.busy(dialogId)) return
         app.turns.send(dialogId, Draft(m.content, uploaded = m.attachmentList, retryOf = m.id))
     }
+
+    /** The ESP32 keyboard the code blocks are typed with. */
+    val keyboard get() = app.keyboard
 
     fun dismissError() = app.turns.dismiss(dialogId)
 

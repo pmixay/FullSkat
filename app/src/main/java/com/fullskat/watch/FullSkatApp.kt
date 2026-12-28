@@ -7,6 +7,7 @@ import com.fullskat.core.net.DeviceKind
 import com.fullskat.core.audio.AudioCapture
 import com.fullskat.watch.data.prefs.SettingsRepository
 import com.fullskat.watch.domain.AssistantTurn
+import com.fullskat.watch.link.PhoneKeyboard
 import com.fullskat.watch.link.PhoneLink
 import com.fullskat.watch.ui.AppViewModel
 import com.fullskat.watch.speech.LocalSpeech
@@ -31,13 +32,20 @@ class AppContainer(val appContext: Context) {
     /** The watch's own recogniser (small-ru-vosk): the default, and the fallback of Better transcription. */
     val speech: LocalSpeech by lazy { LocalSpeech(context) }
     private val phoneSpeech: PhoneSpeech by lazy { PhoneSpeech(context) }
+    /** The ESP32 keyboard set up on the phone: types code from the chats on a computer. */
+    val phoneKeyboard: PhoneKeyboard by lazy { PhoneKeyboard(context) }
     val audioCapture: AudioCapture by lazy { AudioCapture() }
 
     /** The recogniser for the next utterance: GigaAM on the phone first with Better transcription on, else the watch's. */
     suspend fun speechEngine(): SpeechEngine =
         if (settings.current().betterTranscription) FallbackSpeech(phoneSpeech, speech) else speech
 
-    fun newTurn(): AssistantTurn = AssistantTurn(context, core, settings, ::speechEngine, audioCapture)
+    /** The app came on screen: with Better transcription on, the phone loads its model now, before the first question. */
+    suspend fun warmUpPhoneSpeech() {
+        if (settings.current().betterTranscription) phoneSpeech.warmUp()
+    }
+
+    fun newTurn(): AssistantTurn = AssistantTurn(context, core, settings, ::speechEngine) { audioCapture.frames() }
 }
 
 class FullSkatApp : Application() {

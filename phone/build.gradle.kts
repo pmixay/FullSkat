@@ -170,6 +170,8 @@ android {
         noCompress += "apk"
     }
 
+    sourceSets { getByName("test") { kotlin.directories += "../core/src/sharedTest/java" } }
+
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
@@ -184,6 +186,9 @@ android {
                 )
                 // ./gradlew :phone:testDebugUnitTest -Pgigaam=<dir> runs GigaAmStreamTest on a model made by tools/gigaam/export.py.
                 providers.gradleProperty("gigaam").orNull?.let { dir -> it.systemProperty("fullskat.gigaam.dir", dir) }
+                // -Pemulator=<speech.wav> -Pinterop=<server> with it: LiteEmulatorTest, FullSkat Lite on the Vela emulator.
+                providers.gradleProperty("emulator").orNull?.let { wav -> it.systemProperty("fullskat.emulator.wav", wav) }
+                providers.gradleProperty("interop").orNull?.let { url -> it.systemProperty("fullskat.interop.url", url) }
                 if (providers.gradleProperty("screenshots").isPresent) {
                     it.systemProperty("fullskat.screenshots", "true")
                     it.systemProperty("roborazzi.test.record", "true")

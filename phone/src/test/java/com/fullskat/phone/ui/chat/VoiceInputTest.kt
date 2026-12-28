@@ -9,6 +9,7 @@ import com.fullskat.core.audio.AudioFrame
 import com.fullskat.core.speech.ListenEvent
 import com.fullskat.core.speech.SpeechEngine
 import com.fullskat.phone.ScreenshotApp
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
@@ -32,8 +33,10 @@ class VoiceInputTest {
     /** Hears a word in every loud frame; says what it heard so far, and all of it at the end. */
     private class FakeEngine : SpeechEngine {
         var warmed = false
+        /** The model loads until this completes: seconds on a phone. */
+        var load = CompletableDeferred(Unit)
         override val loaded get() = warmed
-        override suspend fun warmUp() { warmed = true }
+        override suspend fun warmUp() { load.await(); warmed = true }
         override fun listen(audio: Flow<ByteArray>, stopSignal: Flow<Unit>): Flow<ListenEvent> = channelFlow {
             send(ListenEvent.Ready)
             val words = mutableListOf<String>()
@@ -118,6 +121,42 @@ class VoiceInputTest {
         voice.stop()
         idleUntil { events.final != null }
         assertTrue(events.final!!.startsWith("слово"))
+    }
+
+    /** The microphone does not wait for the model: the level moves, and a tap ends the recording, while it still loads. */
+    @Test
+    fun aTapWhileTheModelLoadsEndsTheRecordingAndLosesNothing() {
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val engine = FakeEngine().apply { load = CompletableDeferred() }
+        val events = Events()
+        val voice = VoiceInput(app, events) { engine }
+        var sent = 0
+        voice.start(flow { repeat(4) { emit(frame(true)); sent++; delay(2) }; while (true) { emit(frame(false)); sent++; delay(2) } })
+        idleUntil { sent >= 6 }
+        assertTrue("the level is shown", events.levels.any { it > 0.9f })
+        voice.stop()
+        idleUntil { events.recognising > 0 }
+        assertEquals("the user sees that recording ended", 1, events.recognising)
+        assertEquals("nothing is recognised yet", null, events.final)
+        val recorded = sent
+        engine.load.complete(Unit)
+        idleUntil { events.final != null || events.error != null }
+        assertEquals("слово слово слово слово", events.final)
+        assertEquals("the microphone was closed at the tap", recorded, sent)
+    }
+
+    /** Quiet after speech ends the recording by itself, also while the model still loads. */
+    @Test
+    fun quietWhileTheModelLoadsEndsTheRecording() {
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val engine = FakeEngine().apply { load = CompletableDeferred() }
+        val events = Events()
+        VoiceInput(app, events) { engine }.start(speech(loud = 3))
+        idleUntil { events.recognising > 0 }
+        assertEquals(1, events.recognising)
+        engine.load.complete(Unit)
+        idleUntil { events.final != null || events.error != null }
+        assertEquals("слово слово слово", events.final)
     }
 
     /** The phone's mic button: nothing shown while recording, all of it recognised once stop is tapped. */

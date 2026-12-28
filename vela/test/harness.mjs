@@ -66,7 +66,7 @@ function compile(code, scope) {
 
 /** The real util.js helpers. */
 export const util = (() => {
-  const code = read('common/util.js').replace(/^export /gm, '') + '\nreturn { relTime, waitText }'
+  const code = read('common/util.js').replace(/^export /gm, '') + '\nreturn { relTime, waitText, blocks, lastLines }'
   return new Function(code)()
 })()
 
@@ -155,7 +155,7 @@ export function loadPage(name, { params = {}, cache } = {}) {
     ...params,
     $app: { $def: def },
     $t: (k, a) => k + (a ? ':' + JSON.stringify(a) : ''),
-    $element: () => ({ scrollTo: (o) => calls.scrolls.push(o) }),
+    $element: () => ({ scrollBy: (o) => calls.scrolls.push(o) }),
   }
   for (const [k, v] of Object.entries(pageDef)) if (typeof v === 'function') vm[k] = v.bind(vm)
   return {

@@ -122,6 +122,17 @@ class RichTextScreenshotTest {
     private fun sample(key: String) = page(key) { Bubble(SAMPLES.getValue(key)) }
 
     @Test fun sample_quadratic() = sample("r01_quadratic")
+    /** Code with its Type button (a keyboard board is set up on the phone) and the notes at the bottom of the chat. */
+    @Test fun code_type_button() = page("r08_type_button") {
+        androidx.compose.runtime.CompositionLocalProvider(com.fullskat.core.ui.rich.LocalCodeTyper provides { _, _ -> }) {
+            Bubble("```python\nprint(sum(range(10)))\n```")
+        }
+        com.fullskat.watch.ui.chat.CodeTypingNote(com.fullskat.watch.ui.chat.CodeTyping.Note.Typing, Modifier.padding(top = 4.dp))
+        com.fullskat.watch.ui.chat.CodeTypingNote(
+            com.fullskat.watch.ui.chat.CodeTyping.Note.Failed(com.fullskat.core.link.KeyboardError.NO_COMPUTER), Modifier.padding(top = 4.dp),
+        )
+    }
+
     @Test fun sample_python() = sample("r02_python")
     @Test fun sample_kotlin() = sample("r03_kotlin")
     @Test fun sample_shell_json_sql() = sample("r04_shell_json_sql")

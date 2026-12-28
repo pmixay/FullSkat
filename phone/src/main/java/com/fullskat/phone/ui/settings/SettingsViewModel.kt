@@ -37,6 +37,9 @@ class SettingsViewModel(private val app: PhoneContainer) : ViewModel() {
     val xiaomiWatch: String? get() = app.xiaomi.store.watch?.name
     val xiaomiLinked: Boolean get() = app.xiaomi.store.linked
 
+    /** The ESP32 board that types code on a computer, if one is set up. */
+    val keyboardBoard: StateFlow<com.fullskat.phone.keyboard.KeyboardStore.Board?> = app.keyboard.board
+
     /** The server's address as the user chose it, without the scheme. */
     val serverAddress: String get() = core.api.endpoint?.url?.removePrefix("https://").orEmpty()
 

@@ -3,10 +3,9 @@ package com.fullskat.watch.speech
 import android.content.Context
 import android.util.Log
 import com.fullskat.core.link.SpeechLink
-import com.fullskat.core.link.WatchLink
 import com.fullskat.core.speech.ListenEvent
 import com.fullskat.core.speech.SpeechEngine
-import com.google.android.gms.wearable.CapabilityClient
+import com.fullskat.watch.link.phoneNode
 import com.google.android.gms.wearable.Wearable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -28,15 +27,27 @@ import java.io.OutputStream
 class PhoneSpeech(private val context: Context) : SpeechEngine {
     override val loaded: Boolean get() = true
 
-    override suspend fun warmUp() = Unit
+    /** Asks the phone to load GigaAM, which takes it seconds. No answer: the question itself finds out. */
+    override suspend fun warmUp() {
+        try {
+            withTimeout(CONNECT_MS) {
+                val phone = phoneNode(context) ?: return@withTimeout
+                Wearable.getMessageClient(context).sendMessage(phone.id, SpeechLink.WARM_UP, ByteArray(0)).await()
+            }
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            Log.i(TAG, "warm-up: the phone did not answer")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.i(TAG, "warm-up: ${e.message}")
+        }
+    }
 
     override fun listen(audio: Flow<ByteArray>, stopSignal: Flow<Unit>): Flow<ListenEvent> = channelFlow {
         val channels = Wearable.getChannelClient(context)
         val channel = try {
             withTimeout(CONNECT_MS) {
-                val nodes = Wearable.getCapabilityClient(context)
-                    .getCapability(WatchLink.PHONE_CAPABILITY, CapabilityClient.FILTER_REACHABLE).await().nodes
-                val phone = nodes.firstOrNull { it.isNearby } ?: nodes.firstOrNull() ?: throw NoPhone()
+                val phone = phoneNode(context) ?: throw NoPhone()
                 channels.openChannel(phone.id, SpeechLink.PATH).await()
             }
         } catch (e: CancellationException) {
@@ -78,13 +89,18 @@ class PhoneSpeech(private val context: Context) : SpeechEngine {
             }
             var ready = false
             var audioDone = false
+            var readyBy = now() + READY_MS
             while (true) {
-                // The phone has a while to load its model; after the audio, a while for the last words.
-                val wait = if (!ready) READY_MS else if (audioDone) FINAL_MS else Long.MAX_VALUE
+                // The phone has a while to load its model, less once the user is done and waits for the words; after
+                // the audio, a while for the last ones.
+                val wait = if (!ready) (readyBy - now()).coerceAtLeast(0) else if (audioDone) FINAL_MS else Long.MAX_VALUE
                 val message = withTimeoutOrNull(wait) { messages.receive() }
                     ?: ListenEvent.Error("timeout", if (ready) "no final text" else "the phone did not start")
                 when (message) {
-                    AUDIO_DONE -> audioDone = true
+                    AUDIO_DONE -> {
+                        audioDone = true
+                        readyBy = minOf(readyBy, now() + READY_AFTER_AUDIO_MS)
+                    }
                     CLOSED -> {
                         send(ListenEvent.Error("closed", "the phone closed the stream"))
                         break
@@ -111,6 +127,8 @@ class PhoneSpeech(private val context: Context) : SpeechEngine {
         }
     }
 
+    private fun now() = android.os.SystemClock.elapsedRealtime()
+
     private class NoPhone : Exception("no phone with FullSkat in reach")
 
     private object CLOSED
@@ -121,6 +139,8 @@ class PhoneSpeech(private val context: Context) : SpeechEngine {
         const val CONNECT_MS = 3_000L
         /** Loading GigaAM on the phone after its app was closed takes a few seconds. */
         const val READY_MS = 12_000L
+        /** The user has finished speaking and the phone still loads: soon the watch's own model is quicker. */
+        const val READY_AFTER_AUDIO_MS = 5_000L
         const val FINAL_MS = 8_000L
     }
 }
